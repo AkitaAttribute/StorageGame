@@ -45,6 +45,8 @@ func count_crossings(outer: PackedVector3Array,inner: PackedVector3Array) -> int
                         grid[key] = []
                     grid[key].append(i)
     var count := 0
+    var hit_min := Vector3(INF,INF,INF)
+    var hit_max := Vector3(-INF,-INF,-INF)
     for j in range(0,inner.size(),3):
         var box := triangle_bounds(inner[j],inner[j+1],inner[j+2])
         var lo := cell(box.position)
@@ -60,6 +62,11 @@ func count_crossings(outer: PackedVector3Array,inner: PackedVector3Array) -> int
                 continue
             if crosses(outer[i],outer[i+1],outer[i+2],inner[j],inner[j+1],inner[j+2]):
                 count += 1
+                var center := (inner[j]+inner[j+1]+inner[j+2])/3.0
+                hit_min = hit_min.min(center)
+                hit_max = hit_max.max(center)
+    if count > 0:
+        print("WARDROBE_CROSSING_BOUNDS ",hit_min," ",hit_max)
     return count
 
 func check(hoodie: MeshInstance3D,skirt: MeshInstance3D) -> int:

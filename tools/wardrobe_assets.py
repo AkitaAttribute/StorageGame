@@ -398,17 +398,22 @@ def add_wardrobe(doc, raw_bin, cache):
                 profiles.append(valid)
                 hems.append(valid[0][0])
             global_hem=min(hems)
-            def section_limit(y,angle):
+            # Derive the skirt's upper edge from the hoodie's opening.
+            # Both garments then share the same local deformation at the
+            # seam, rather than overlapping a full independent skirt.
+            rim=[]
+            for j in range(sectors):
+                y=hems[j]+.012
+                sample=min(profiles[j],key=lambda x:abs(x[0]-y))
+                rim.append((sample[0],sample[1]))
+            def seam(angle):
                 u=angle/(2*math.pi)*sectors
                 j=int(math.floor(u))%sectors
                 k=(j+1)%sectors
                 f=u-math.floor(u)
-                def at_sector(j):
-                    return min(profiles[j],key=lambda x:abs(x[0]-y))[1]
-                v,w=at_sector(j),at_sector(k)
-                js,ws=blend_weights([(v[1],v[2],1.-f),(w[1],w[2],f)])
-                radius=min(at_sector(i%sectors)[0] for i in (j-1,j,k,k+1))
-                return radius,js,ws
+                a,b=rim[j],rim[k]
+                js,ws=blend_weights([(a[1][1],a[1][2],1.-f),(b[1][1],b[1][2],f)])
+                return (1.-f)*a[0]+f*b[0],(1.-f)*a[1][0]+f*b[1][0],js,ws
             skirt_source=garment(doc,base,"Bottoms")
             sa=skirt_source["attributes"]
             sp=read(doc,buf,sa["POSITION"])
@@ -440,35 +445,36 @@ def add_wardrobe(doc, raw_bin, cache):
             chosen=sorted(set(si))
             ix={v:i for i,v in enumerate(chosen)}
             old_bottom=min(sp[i][1] for i in chosen)
-            target_bottom=min(old_bottom,min(hems)-.085)
-            extension=old_bottom-target_bottom
+            # Preserve the donor skirt's UVs and pleats but remap the
+            # full vertical length into the visible skirt below the hood.
+            # A little more exposed hem than the original short variant
+            # keeps leg clearance possible instead of shrinking the skirt.
+            target_bottom=min(old_bottom-.035,global_hem-.100)
             new_pos=[];new_j=[];new_w=[]
             overlap_count=0;worst_gap=1.
             for v in chosen:
                 x,y,z=sp[v]
-                y-=extension*(1.-smooth(old_bottom,skirt_waist,y))
                 dx,dz=x-hips[0],z-hips[2]
                 radius=math.hypot(dx,dz)
-                fit,hood_j,hood_w=section_limit(y,math.atan2(dz,dx)%(2*math.pi))
-                # Do not release pleats at the higher front edge. Keep the
-                # whole skirt inside the lowest hoodie hem, with a narrow
-                # transition below it. Use the OUTER garment's exact skin
-                # influences through the overlap, not independently moving
-                # skirt bones or a generic pelvis approximation.
-                contact=smooth(global_hem-.060,global_hem-.012,y)
-                target=min(radius,max(.023,fit-.037))
-                rad=radius+(target-radius)*contact
+                seam_y,seam_radius,hood_j,hood_w=seam(math.atan2(dz,dx)%(2*math.pi))
+                t=max(0.,min(1.,(skirt_waist-y)/(skirt_waist-old_bottom)))
+                y=seam_y+(target_bottom-seam_y)*t
+                # Only the narrow upper seam is tucked under the hoodie.
+                # Below its opening the fabric flares with the old skirt.
+                inner=max(.028,seam_radius-.022)
+                flare=smooth(.18,.84,t)
+                rad=inner+(max(inner,radius)-inner)*flare
                 if radius>1e-8:
                     x,z=hips[0]+dx/radius*rad,hips[2]+dz/radius*rad
                 new_pos.append((x,y,z))
-                pin=smooth(global_hem-.075,global_hem-.018,y)
+                pin=1.-smooth(.30,.90,t)
                 js,ws=blend_weights([(sj[v],sw[v],1.-pin),(hood_j,hood_w,pin)])
                 new_j.append(js);new_w.append(ws)
-                if y>=global_hem+.005:
+                if t<=.06:
                     overlap_count+=1
-                    worst_gap=min(worst_gap,fit-rad)
-            if overlap_count<20 or worst_gap<.025:
-                raise RuntimeError("Insufficient inner skirt clearance")
+                    worst_gap=min(worst_gap,seam_radius-rad)
+            if overlap_count<20 or worst_gap<.014:
+                raise RuntimeError("Insufficient inner skirt seam clearance")
             sums=[[0.,0.,0.] for _ in chosen]
             for k in range(0,len(si),3):
                 ids=[ix[v] for v in si[k:k+3]]
