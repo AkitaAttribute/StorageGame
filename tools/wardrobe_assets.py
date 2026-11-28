@@ -385,6 +385,8 @@ def add_wardrobe(doc, raw_bin, cache):
                 return tuple([j for j,w in pairs]+[0]*(4-len(pairs))),tuple([w/total for j,w in pairs]+[0.]*(4-len(pairs)))
             # Intersect each angular ray with the actual 28-edge rim.
             # Interpolate exactly the same endpoint skin weights.
+            seam_joints=hoodie_joints
+            seam_weights=hoodie_weights
             def seam(angle):
                 direction=(math.cos(angle),math.sin(angle))
                 for edge in rim_edges:
@@ -398,7 +400,7 @@ def add_wardrobe(doc, raw_bin, cache):
                     t=cross2(v,direction)/den
                     if rad>0 and -1e-7<=t<=1.0000001:
                         t=max(0.,min(1.,t))
-                        js,ws=blend_weights([(hoodie_joints[i],hoodie_weights[i],1.-t),(hoodie_joints[j],hoodie_weights[j],t)])
+                        js,ws=blend_weights([(seam_joints[i],seam_weights[i],1.-t),(seam_joints[j],seam_weights[j],t)])
                         return (1.-t)*a[1]+t*b[1],rad,js,ws
                 raise RuntimeError("Ray missed exact hoodie rim")
             global_hem=min(hoodie_positions[i][1] for i in rim_vertices.values())
@@ -483,6 +485,12 @@ def add_wardrobe(doc, raw_bin, cache):
                 new_hood_j.append(js);new_hood_w.append(ws)
             open_hoodie["attributes"]["JOINTS_0"]=accessor(new_hood_j,"VEC4",5123,34962)
             open_hoodie["attributes"]["WEIGHTS_0"]=accessor(new_hood_w,"VEC4",5126,34962)
+            # Resolve each skirt seam ray against the *actual* two hood
+            # rim endpoints after reweighting, not against independent
+            # uniformly spaced angular drivers. With translation-only
+            # drivers the same weights exactly follow the skinned edge.
+            seam_joints=new_hood_j
+            seam_weights=new_hood_w
             # Construct an explicitly open annular fabric surface. The
             # source skirt contains internal/cap faces which cannot be
             # safely remapped into a narrow band: they span the interior.
@@ -538,7 +546,7 @@ def add_wardrobe(doc, raw_bin, cache):
             for row in range(row_count):
                 for angle in angles:
                     dx,dz=math.cos(angle),math.sin(angle)
-                    seam_y,seam_radius,_,_=seam(angle)
+                    seam_y,seam_radius,rim_j,rim_w=seam(angle)
                     levels=(seam_y+.012,seam_y-.002,seam_y-.012,
                             (seam_y-.012+rows[1])*.5,rows[1],
                             rows[1]+(target_bottom-rows[1])*.25,
@@ -549,9 +557,10 @@ def add_wardrobe(doc, raw_bin, cache):
                     b=a+1
                     aj,aw,s0,s1,f=angular_driver(dx,dz,a)
                     bj,bw,_,_,_=angular_driver(dx,dz,b)
-                    mix=(smooth(.008,seam_y-rows[1],seam_y-y) if a==0 else
+                    if a==0:aj,aw=rim_j,rim_w
+                    mix=(smooth(.015,seam_y-rows[1],seam_y-y) if a==0 else
                          max(0.,min(1.,(rows[a]-y)/(rows[a]-rows[b]))))
-                    inner=seam_radius-.006-.010*smooth(seam_y,seam_y+.012,y)
+                    inner=seam_radius-.008-.008*smooth(seam_y,seam_y+.012,y)
                     r0=inner if a==0 else ring_radii[a][s0]*(1.-f)+ring_radii[a][s1]*f
                     r1=ring_radii[b][s0]*(1.-f)+ring_radii[b][s1]*f
                     # Shallow outward-only pleat relief: never cut into
@@ -565,8 +574,8 @@ def add_wardrobe(doc, raw_bin, cache):
                     source_t=max(0.,min(1.,(seam_y+.012-y)/(seam_y+.012-target_bottom)))
                     _,uv=sample_source(angle,skirt_waist+(old_bottom-skirt_waist)*source_t)
                     new_uv.append(uv)
-            # Duplicate the UV vertices at face boundaries where the source
-            # atlas has a seam; geometric positions/weights are identical.
+            # Adjacent rings share vertices; the wrap uses the exact
+            # same geometric vertex, with no cross-interior triangles.
             indices=[]
             for row in range(row_count-1):
                 for k in range(angular_count):

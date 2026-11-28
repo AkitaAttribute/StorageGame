@@ -2,6 +2,7 @@ extends RefCounted
 ## Offline verification only. Not called by the game loop.
 const CELL := 0.045
 var last_outer_hits: Dictionary = {}
+var last_inner_hits: Dictionary = {}
 
 func faces(node: MeshInstance3D) -> PackedVector3Array:
     var mesh := node.bake_mesh_from_current_skeleton_pose()
@@ -30,6 +31,7 @@ func crosses(a: Vector3,b: Vector3,c: Vector3,d: Vector3,e: Vector3,f: Vector3) 
 
 func count_crossings(outer: PackedVector3Array,inner: PackedVector3Array) -> int:
     last_outer_hits.clear()
+    last_inner_hits.clear()
     if outer.size()<3 or inner.size()<3:
         return -1
     var grid: Dictionary = {}
@@ -65,6 +67,7 @@ func count_crossings(outer: PackedVector3Array,inner: PackedVector3Array) -> int
             if crosses(outer[i],outer[i+1],outer[i+2],inner[j],inner[j+1],inner[j+2]):
                 count += 1
                 last_outer_hits[i] = true
+                last_inner_hits[j] = true
                 var center := (inner[j]+inner[j+1]+inner[j+2])/3.0
                 hit_min = hit_min.min(center)
                 hit_max = hit_max.max(center)
@@ -74,6 +77,17 @@ func count_crossings(outer: PackedVector3Array,inner: PackedVector3Array) -> int
 
 func check(hoodie: MeshInstance3D,skirt: MeshInstance3D) -> int:
     var count := count_crossings(faces(hoodie),faces(skirt))
+    if count > 0:
+        var skirt_bind := skirt.mesh.get_faces()
+        var skirt_low := Vector3(INF,INF,INF)
+        var skirt_high := Vector3(-INF,-INF,-INF)
+        for i in last_inner_hits:
+            if int(i)+2 >= skirt_bind.size():
+                continue
+            var center := (skirt_bind[i]+skirt_bind[i+1]+skirt_bind[i+2])/3.0
+            skirt_low = skirt_low.min(center)
+            skirt_high = skirt_high.max(center)
+        print("WARDROBE_SKIRT_HIT_BIND ",skirt_low," ",skirt_high," faces=",last_inner_hits.size())
     # Identify intersecting skin by its original unposed location.
     # This distinguishes hand/arm intersections from thighs without
     # removing either category from the zero-crossing release gate.
