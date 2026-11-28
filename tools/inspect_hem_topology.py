@@ -48,7 +48,7 @@ faces=[ids[i:i+3] for i in range(0,len(ids),3)]
 human={x["bone"]:x["node"] for x in d["extensions"]["VRM"]["humanoid"]["humanBones"]}
 skin=d["skins"][node["skin"]]
 torso={skin["joints"].index(human[k]) for k in ["hips","spine","chest","upperChest","neck"] if k in human}
-faces=[(i,t) for i,t in enumerate(faces) if min(pos[k][1] for k in t)<1.04 and max(abs(pos[k][0]) for k in t)<.28 and sum(w for k in t for j,w in zip(js[k],ws[k]) if j in torso)/3>.40]
+faces=[(i,t) for i,t in enumerate(faces) if min(pos[k][1] for k in t)<1.04 and max(abs(pos[k][0]) for k in t)<.28 and max(pos[k][1] for k in t)<1.12]
 for i in sorted({k for _,t in faces for k in t}):
     print("HEMV",i,*[round(x,5) for x in pos[i]],*js[i],*[round(x,3) for x in ws[i]])
 for i,t in faces:print("HEMF",i,*t)
