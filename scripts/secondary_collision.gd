@@ -535,9 +535,12 @@ func cache_cloth_drivers(avatar: Node3D) -> void:
             var stride := int(bones.size()/vertices.size())
             for i in indices:
                 var point := skeleton.to_local(mesh_node.to_global(vertices[i]))
-                if point.y < bottom.y-.10 or point.y > top.y+.10:
+                # Include the entire thigh and knee. During a long
+                # stride vertices well below the rest hem enter the
+                # skirt's horizontal section.
+                if point.y < bottom.y-.32 or point.y > top.y+.10 or absf(point.x-skeleton.get_bone_global_rest(int(rig.target_keys["hips"])).origin.x) > .31:
                     continue
-                var cell := Vector3i(roundi(point.x/.012),roundi(point.y/.012),roundi(point.z/.012))
+                var cell := Vector3i(roundi(point.x/.008),roundi(point.y/.008),roundi(point.z/.008))
                 if occupied.has(cell):
                     continue
                 var ids: Array[int] = []
@@ -588,11 +591,14 @@ func solve_layered_cloth() -> void:
             directions.append(Vector2(p.x-rest_hips.origin.x,p.z-rest_hips.origin.z).normalized())
             supports.append(-INF)
         for point in points:
-            if absf(point.y-height) > .045:
+            # A row protects its adjacent interpolated fabric too.
+            # Use a conservative vertical band so the space between
+            # sparse skin vertices does not let a thigh escape.
+            if absf(point.y-height) > .072:
                 continue
             var horizontal := Vector2(point.x,point.z)
             for sector in range(CLOTH_SECTORS):
-                supports[sector] = maxf(supports[sector],horizontal.dot(directions[sector])+.016)
+                supports[sector] = maxf(supports[sector],horizontal.dot(directions[sector])+.025)
         for sector in range(CLOTH_SECTORS):
             var entry: Dictionary = row[sector]
             var bone: int = entry["bone"]
@@ -604,7 +610,7 @@ func solve_layered_cloth() -> void:
                 var dot := direction.dot(directions[j])
                 if dot > .10 and is_finite(supports[j]):
                     desired = minf(desired,supports[j]/dot)
-            var offset := clampf(desired-base_radius,-.045,.14) if is_finite(desired) else 0.0
+            var offset := clampf(desired-base_radius,-.015,.24) if is_finite(desired) else 0.0
             # No Y displacement and no leg rotation: the hem follows
             # the moving leg silhouette without climbing up the thigh.
             var displacement := Vector3(direction.x*offset,0.0,direction.y*offset)

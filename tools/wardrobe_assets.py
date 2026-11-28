@@ -444,7 +444,7 @@ def add_wardrobe(doc, raw_bin, cache):
             # Fit two rows of angular drivers around the real skin envelope.
             # No extra skeleton or per-frame triangle collision is needed.
             sectors=24
-            rows=(global_hem-.022,target_bottom)
+            rows=(global_hem-.018,target_bottom)
             body_points=[]
             for prim in doc["meshes"][base["mesh"]]["primitives"]:
                 name=doc["materials"][prim["material"]].get("name","")
@@ -500,8 +500,11 @@ def add_wardrobe(doc, raw_bin, cache):
                 # Release the pleats only after they pass beneath the hem.
                 # Extend into the hoodie rather than leaving the top edge
                 # at its opening. Keep the hidden seam inside the exact rim.
-                y=(seam_y+.032)+(target_bottom-seam_y-.032)*t
-                inner=max(.025,seam_radius-.016)
+                y=(seam_y+.022)+(target_bottom-seam_y-.022)*t
+                # Taper the concealed return into the body of the hoodie.
+                # At the visible opening the skirt approaches the exact
+                # rim, while its upper edge remains safely inside.
+                inner=max(.025,seam_radius-.005-.025*smooth(seam_y,seam_y+.022,y))
                 angle=(math.atan2(dz,dx)%(2*math.pi))*sectors/(2*math.pi)
                 s0=int(angle)%sectors
                 s1=(s0+1)%sectors
@@ -512,7 +515,7 @@ def add_wardrobe(doc, raw_bin, cache):
                 # Keep the existing pleat relief small; the leg envelope,
                 # not the old flared skirt radius, defines the silhouette.
                 pleat=max(0.,min(.009,(radius-.12)*.16))
-                release=smooth(.004,.036,seam_y-y)
+                release=smooth(.012,.037,seam_y-y)
                 rad=inner+(r0*(1.-row_mix)+r1*row_mix+pleat-inner)*release
                 if radius>1e-8:
                     x,z=hips[0]+dx/radius*rad,hips[2]+dz/radius*rad
@@ -595,6 +598,18 @@ def add_wardrobe(doc, raw_bin, cache):
                 if hood:
                     arm=sum(w for k in tri for j,w in zip(joints[k],weights[k]) if j in arm_joints)/3.
                     torso=hood_bottom<y<neck_y-.035 and abs(x-hips[0])<.24
+                    if not pants and abs(x-hips[0])<.24:
+                        # The open hood variant exposes only skin below
+                        # the actual hem. Remove hidden torso triangles
+                        # fully above its local rim, not exposed thighs.
+                        concealed=True
+                        for k in tri:
+                            vx,vy,vz=pos[k]
+                            sy,sr,_,_=seam(math.atan2(vz-hips[2],vx-hips[0]))
+                            if vy<sy+.002 or vy>=neck_y-.035 or math.hypot(vx-hips[0],vz-hips[2])>sr+.012:
+                                concealed=False
+                                break
+                        torso=torso or concealed
                     sleeve=arm>.60 and abs(x-hips[0])<hand_x-.025 and y>hood_bottom
                     covered=covered or torso or sleeve
                 if covered:removed+=1
