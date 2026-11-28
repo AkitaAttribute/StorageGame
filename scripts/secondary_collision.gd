@@ -28,6 +28,11 @@ var hoodie_sample_bones: Dictionary = {}
 var hoodie_arm_offset: Dictionary = {"left": 0.0, "right": 0.0}
 var hoodie_back_radius := 0.0
 var trouser_arm_offset: Dictionary = {"left": 0.0, "right": 0.0}
+# Only the layered skirt uses these translation-only cloth drivers.
+const CLOTH_SECTORS := 24
+var cloth_rows: Array = [[], []]
+var cloth_skin_samples: Array[Dictionary] = []
+var cloth_skin_bones: Dictionary = {}
 
 func set_outfit(top: String, bottom: String) -> void:
     hoodie_enabled = top == "hoodie"
@@ -62,6 +67,7 @@ func setup(retargeter: RefCounted, root: Node3D, avatar: Node3D) -> void:
     measure_sleeves(avatar)
     measure_sleeves(avatar, true)
     cache_hoodie(avatar)
+    cache_cloth_drivers(avatar)
     print("SECONDARY_COLLISION hair=", groups["HAIR"].size(), " skirt=", groups["SKIRT"].size(), " skirt_width=", skirt_half_width, " surface_samples=", skirt_samples.size())
 
 # Cache a spatially decimated set of actual skin-weighted fabric
@@ -488,6 +494,123 @@ func solve_hand_skirt(delta: float, gait: RefCounted, holding: bool, held_side: 
         arm_residual[side] = offset
         last_contact_overlap = maxf(last_contact_overlap, surface_overlap(gait.hand_points(side), surface, sign_side))
 
+# Cache real upper-leg skin samples once. The two cloth rows use
+# their convex cross-section envelope, not upward capsule repulsion.
+func cache_cloth_drivers(avatar: Node3D) -> void:
+    for bone in range(skeleton.get_bone_count()):
+        var bone_name := str(skeleton.get_bone_name(bone))
+        if not bone_name.begins_with("CLOTH_RING_"):
+            continue
+        var fields := bone_name.split("_")
+        var row := int(fields[2])
+        var sector := int(fields[3])
+        cloth_rows[row].append({"bone":bone,"sector":sector,"point":skeleton.get_bone_global_rest(bone).origin})
+    if cloth_rows[0].size() != CLOTH_SECTORS or cloth_rows[1].size() != CLOTH_SECTORS:
+        push_error("Missing layered skirt cloth drivers")
+        return
+    for row in cloth_rows:
+        row.sort_custom(func(a,b): return int(a["sector"]) < int(b["sector"]))
+    var top: Vector3 = cloth_rows[0][0]["point"]
+    var bottom: Vector3 = cloth_rows[1][0]["point"]
+    var occupied: Dictionary = {}
+    for node in avatar.find_children("*","MeshInstance3D",true,false):
+        var mesh_node := node as MeshInstance3D
+        if not str(mesh_node.name).to_lower().begins_with("originalskin") or mesh_node.skin == null or mesh_node.mesh == null:
+            continue
+        var skin := mesh_node.skin
+        var binds: Dictionary = {}
+        for i in range(skin.get_bind_count()):
+            var name := str(skin.get_bind_name(i))
+            var bone := skeleton.find_bone(name) if not name.is_empty() else skin.get_bind_bone(i)
+            if bone >= 0:
+                binds[i] = bone
+        for surface in range(mesh_node.mesh.get_surface_count()):
+            var arrays := mesh_node.mesh.surface_get_arrays(surface)
+            var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+            var bones: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
+            var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
+            var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+            if vertices.is_empty() or bones.is_empty() or indices.is_empty():
+                continue
+            var stride := int(bones.size()/vertices.size())
+            for i in indices:
+                var point := skeleton.to_local(mesh_node.to_global(vertices[i]))
+                if point.y < bottom.y-.10 or point.y > top.y+.10:
+                    continue
+                var cell := Vector3i(roundi(point.x/.012),roundi(point.y/.012),roundi(point.z/.012))
+                if occupied.has(cell):
+                    continue
+                var ids: Array[int] = []
+                var amounts: Array[float] = []
+                for j in range(stride):
+                    var bind := bones[i*stride+j]
+                    var weight := weights[i*stride+j]
+                    if weight <= .0001 or not binds.has(bind):
+                        continue
+                    var bone: int = binds[bind]
+                    ids.append(bone)
+                    amounts.append(weight)
+                    cloth_skin_bones[bone] = skeleton.get_bone_global_rest(bone).affine_inverse()
+                if ids.is_empty():
+                    continue
+                occupied[cell] = true
+                cloth_skin_samples.append({"point":point,"ids":ids,"weights":amounts})
+    print("LAYERED_CLOTH_CACHE drivers=",cloth_rows[0].size()+cloth_rows[1].size()," samples=",cloth_skin_samples.size())
+
+func solve_layered_cloth() -> void:
+    if cloth_skin_samples.is_empty() or cloth_rows[0].size() != CLOTH_SECTORS or cloth_rows[1].size() != CLOTH_SECTORS:
+        return
+    var hips: int = rig.target_keys["hips"]
+    var rest_hips := skeleton.get_bone_global_rest(hips)
+    var live_hips := skeleton.get_bone_global_pose(hips)
+    var to_rest := rest_hips * live_hips.affine_inverse()
+    var transforms: Dictionary = {}
+    for bone in cloth_skin_bones:
+        var inverse_rest: Transform3D = cloth_skin_bones[bone]
+        transforms[bone] = to_rest * skeleton.get_bone_global_pose(bone) * inverse_rest
+    var points := PackedVector3Array()
+    for sample in cloth_skin_samples:
+        var position := Vector3.ZERO
+        var ids: Array = sample["ids"]
+        var weights: Array = sample["weights"]
+        var rest_point: Vector3 = sample["point"]
+        for i in range(ids.size()):
+            var transform: Transform3D = transforms[ids[i]]
+            position += (transform * rest_point)*float(weights[i])
+        points.append(position-rest_hips.origin)
+    for row in cloth_rows:
+        var directions: Array[Vector2] = []
+        var supports := PackedFloat32Array()
+        var row_point: Vector3 = row[0]["point"]
+        var height := row_point.y-rest_hips.origin.y
+        for entry in row:
+            var p: Vector3 = entry["point"]
+            directions.append(Vector2(p.x-rest_hips.origin.x,p.z-rest_hips.origin.z).normalized())
+            supports.append(-INF)
+        for point in points:
+            if absf(point.y-height) > .045:
+                continue
+            var horizontal := Vector2(point.x,point.z)
+            for sector in range(CLOTH_SECTORS):
+                supports[sector] = maxf(supports[sector],horizontal.dot(directions[sector])+.016)
+        for sector in range(CLOTH_SECTORS):
+            var entry: Dictionary = row[sector]
+            var bone: int = entry["bone"]
+            var p: Vector3 = entry["point"]
+            var direction := directions[sector]
+            var base_radius := Vector2(p.x-rest_hips.origin.x,p.z-rest_hips.origin.z).length()
+            var desired := INF
+            for j in range(CLOTH_SECTORS):
+                var dot := direction.dot(directions[j])
+                if dot > .10 and is_finite(supports[j]):
+                    desired = minf(desired,supports[j]/dot)
+            var offset := clampf(desired-base_radius,-.045,.14) if is_finite(desired) else 0.0
+            # No Y displacement and no leg rotation: the hem follows
+            # the moving leg silhouette without climbing up the thigh.
+            var displacement := Vector3(direction.x*offset,0.0,direction.y*offset)
+            skeleton.set_bone_pose_position(bone,skeleton.get_bone_rest(bone).origin+rest_hips.basis.inverse()*displacement)
+    skeleton.force_update_all_bone_transforms()
+
 func common_rest(bone: int) -> Vector3:
     return rig.target_basis * skeleton.get_bone_global_rest(bone).origin * float(rig.target_scale)
 
@@ -549,8 +672,17 @@ func tick(delta: float, gait: RefCounted = null, holding: bool = false, held_sid
     for kind in ["SKIRT", "HAIR"]:
         if kind == "SKIRT" and not skirt_enabled:
             continue
+        if kind == "SKIRT" and hoodie_enabled:
+            solve_layered_cloth()
+            continue
         if kind == "HAIR" and gait != null:
-            solve_hand_skirt(delta, gait, holding, held_side)
+            if hoodie_enabled and skirt_enabled:
+                # The old hand solver samples the original skirt, not the
+                # layered one, and must not compress the new cloth into legs.
+                last_contact_overlap = 0.0
+                last_contact_compression = 0.0
+            else:
+                solve_hand_skirt(delta, gait, holding, held_side)
             solve_trouser_arms(delta, gait, holding, held_side)
             solve_hoodie_arms(delta, gait, holding, held_side)
         var volumes := colliders(str(kind))

@@ -438,7 +438,57 @@ def add_wardrobe(doc, raw_bin, cache):
             # full vertical length into the visible skirt below the hood.
             # A little more exposed hem than the original short variant
             # keeps leg clearance possible instead of shrinking the skirt.
-            target_bottom=min(old_bottom-.040,global_hem-.085)
+            target_bottom=min(old_bottom-.055,global_hem-.100)
+            # Translation-only cloth drivers, independent of the original
+            # spring skirt chains. Their bind poses are in the original skin.
+            # Fit two rows of angular drivers around the real skin envelope.
+            # No extra skeleton or per-frame triangle collision is needed.
+            sectors=24
+            rows=(global_hem-.022,target_bottom)
+            body_points=[]
+            for prim in doc["meshes"][base["mesh"]]["primitives"]:
+                name=doc["materials"][prim["material"]].get("name","")
+                if "_Body_" not in name or "_SKIN" not in name:continue
+                pa=read(doc,buf,prim["attributes"]["POSITION"])
+                for i in set(v[0] for v in read(doc,buf,prim["indices"])):
+                    x,y,z=pa[i]
+                    if target_bottom-.055<y<global_hem+.055 and abs(x-hips[0])<.30:
+                        body_points.append((x,y,z))
+            if len(body_points)<20:raise RuntimeError("Missing thigh surface for skirt fitting")
+            directions=[(math.cos(i*2*math.pi/sectors),math.sin(i*2*math.pi/sectors)) for i in range(sectors)]
+            def row_radii(y):
+                points=[(x-hips[0],z-hips[2]) for x,h,z in body_points if abs(h-y)<.045]
+                if not points:raise RuntimeError("No skin in skirt driver row")
+                supports=[max(x*dx+z*dz for x,z in points)+.014 for dx,dz in directions]
+                return [min(s/(dx*nx+dz*nz) for s,(nx,nz) in zip(supports,directions) if dx*nx+dz*nz>.10)
+                        for dx,dz in directions]
+            ring_radii=[row_radii(y) for y in rows]
+            ring_joints=[]
+            hip_node=target_human["hips"]
+            hip_matrix=target_rest[hip_joint]
+            for row,y in enumerate(rows):
+                ids=[]
+                for sector,(dx,dz) in enumerate(directions):
+                    r=ring_radii[row][sector]
+                    pos=(hips[0]+dx*r,y,hips[2]+dz*r)
+                    node_id=len(doc["nodes"])
+                    doc["nodes"].append({"name":f"CLOTH_RING_{row}_{sector}","translation":point(target_bind[hip_joint],pos)})
+                    doc["nodes"][hip_node].setdefault("children",[]).append(node_id)
+                    ids.append(len(target_nodes))
+                    target_nodes.append(node_id)
+                    matrix=list(hip_matrix)
+                    matrix[12:15]=pos
+                    target_bind.append(tuple(inverse(matrix)))
+                ring_joints.append(ids)
+            target_skin["inverseBindMatrices"]=accessor(target_bind,"MAT4",5126,None)
+            print("WARDROBE_CLOTH_DRIVERS",len(ring_joints)*sectors,"radii",min(map(min,ring_radii)),max(map(max,ring_radii)))
+            # The original skirt can contain a hidden center fan. Do not
+            # stretch it into a horizontal cap through the thighs.
+            si=[v for k in range(0,len(si),3)
+                if all(math.hypot(sp[i][0]-hips[0],sp[i][2]-hips[2])>.035 for i in si[k:k+3])
+                for v in si[k:k+3]]
+            chosen=sorted(set(si))
+            ix={v:i for i,v in enumerate(chosen)}
             new_pos=[];new_j=[];new_w=[]
             for v in chosen:
                 x,y,z=sp[v]
@@ -448,17 +498,28 @@ def add_wardrobe(doc, raw_bin, cache):
                 t=max(0.,min(1.,(skirt_waist-y)/(skirt_waist-old_bottom)))
                 # Upper edge sits inside and just above the real open rim.
                 # Release the pleats only after they pass beneath the hem.
-                y=(seam_y+.010)+(target_bottom-seam_y-.010)*t
-                inner=max(.025,seam_radius-.012)
-                flare=smooth(.22,.92,t)
-                rad=inner+(max(inner,radius*1.04)-inner)*flare
-                if radius<.035:
-                    rad=min(rad,radius)
+                # Extend into the hoodie rather than leaving the top edge
+                # at its opening. Keep the hidden seam inside the exact rim.
+                y=(seam_y+.032)+(target_bottom-seam_y-.032)*t
+                inner=max(.025,seam_radius-.016)
+                angle=(math.atan2(dz,dx)%(2*math.pi))*sectors/(2*math.pi)
+                s0=int(angle)%sectors
+                s1=(s0+1)%sectors
+                f=angle-int(angle)
+                row_mix=max(0.,min(1.,(rows[0]-y)/(rows[0]-rows[1])))
+                r0=ring_radii[0][s0]*(1.-f)+ring_radii[0][s1]*f
+                r1=ring_radii[1][s0]*(1.-f)+ring_radii[1][s1]*f
+                # Keep the existing pleat relief small; the leg envelope,
+                # not the old flared skirt radius, defines the silhouette.
+                pleat=max(0.,min(.009,(radius-.12)*.16))
+                release=smooth(.004,.036,seam_y-y)
+                rad=inner+(r0*(1.-row_mix)+r1*row_mix+pleat-inner)*release
                 if radius>1e-8:
                     x,z=hips[0]+dx/radius*rad,hips[2]+dz/radius*rad
                 new_pos.append((x,y,z))
-                pin=1.-smooth(.35,.95,t)
-                js,ws=blend_weights([(sj[v],sw[v],1.-pin),(hood_j,hood_w,pin)])
+                drivers=(ring_joints[0][s0],ring_joints[0][s1],ring_joints[1][s0],ring_joints[1][s1])
+                driver_weights=((1.-row_mix)*(1.-f),(1.-row_mix)*f,row_mix*(1.-f),row_mix*f)
+                js,ws=blend_weights([(drivers,driver_weights,release),(hood_j,hood_w,1.-release)])
                 new_j.append(js);new_w.append(ws)
             sums=[[0.,0.,0.] for _ in chosen]
             for k in range(0,len(si),3):

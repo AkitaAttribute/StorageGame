@@ -1929,6 +1929,7 @@ func _wardrobe_visual() -> void:
     var combinations := [["original","trousers"],["hoodie","trousers"],["hoodie","original"],["original","original"]]
     var layer_check = preload("res://tools/wardrobe_layer_check.gd").new()
     var seam_crossings := 0
+    var skirt_body_crossings := 0
     for outfit in combinations:
         var top_id: String = outfit[0]
         var bottom_id: String = outfit[1]
@@ -1961,6 +1962,11 @@ func _wardrobe_visual() -> void:
                     seam_crossings += crossings
                     var body_crossings: int = layer_check.check(wardrobe.hoodie_body,wardrobe.layered_skirts["original"])
                     print("WARDROBE_SKIRT_BODY_POSE ",pose_name," phase=",phase," intersections=",body_crossings)
+                    if body_crossings < 0:
+                        push_error("Unable to bake body geometry for skirt verification")
+                        get_tree().quit(1)
+                        return
+                    skirt_body_crossings += body_crossings
         for pose in ["idle","walk"]:
             var clip: StringName = idle if pose == "idle" else walk
             animator.play(clip)
@@ -1996,6 +2002,11 @@ func _wardrobe_visual() -> void:
                     get_tree().quit(1)
                     return
     print("WARDROBE_LAYER_TOTAL ",seam_crossings)
+    print("WARDROBE_SKIRT_BODY_TOTAL ",skirt_body_crossings)
+    if skirt_body_crossings != 0:
+        push_error("Layered skirt still intersects the visible body")
+        get_tree().quit(1)
+        return
     print("WARDROBE_VISUAL_PASS")
     get_tree().quit()
 
