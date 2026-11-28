@@ -30,7 +30,7 @@ var hoodie_back_radius := 0.0
 var trouser_arm_offset: Dictionary = {"left": 0.0, "right": 0.0}
 # Only the layered skirt uses these translation-only cloth drivers.
 const CLOTH_SECTORS := 24
-var cloth_rows: Array = [[], []]
+var cloth_rows: Array = [[], [], []]
 var cloth_skin_samples: Array[Dictionary] = []
 var cloth_skin_bones: Dictionary = {}
 
@@ -505,13 +505,13 @@ func cache_cloth_drivers(avatar: Node3D) -> void:
         var row := int(fields[2])
         var sector := int(fields[3])
         cloth_rows[row].append({"bone":bone,"sector":sector,"point":skeleton.get_bone_global_rest(bone).origin})
-    if cloth_rows[0].size() != CLOTH_SECTORS or cloth_rows[1].size() != CLOTH_SECTORS:
+    if cloth_rows[0].size() != CLOTH_SECTORS or cloth_rows[1].size() != CLOTH_SECTORS or cloth_rows[2].size() != CLOTH_SECTORS:
         push_error("Missing layered skirt cloth drivers")
         return
     for row in cloth_rows:
         row.sort_custom(func(a,b): return int(a["sector"]) < int(b["sector"]))
     var top: Vector3 = cloth_rows[0][0]["point"]
-    var bottom: Vector3 = cloth_rows[1][0]["point"]
+    var bottom: Vector3 = cloth_rows[2][0]["point"]
     var occupied: Dictionary = {}
     for node in avatar.find_children("*","MeshInstance3D",true,false):
         var mesh_node := node as MeshInstance3D
@@ -558,10 +558,10 @@ func cache_cloth_drivers(avatar: Node3D) -> void:
                     continue
                 occupied[cell] = true
                 cloth_skin_samples.append({"point":point,"ids":ids,"weights":amounts})
-    print("LAYERED_CLOTH_CACHE drivers=",cloth_rows[0].size()+cloth_rows[1].size()," samples=",cloth_skin_samples.size())
+    print("LAYERED_CLOTH_CACHE drivers=",cloth_rows[0].size()+cloth_rows[1].size()+cloth_rows[2].size()," samples=",cloth_skin_samples.size())
 
 func solve_layered_cloth() -> void:
-    if cloth_skin_samples.is_empty() or cloth_rows[0].size() != CLOTH_SECTORS or cloth_rows[1].size() != CLOTH_SECTORS:
+    if cloth_skin_samples.is_empty() or cloth_rows[0].size() != CLOTH_SECTORS or cloth_rows[1].size() != CLOTH_SECTORS or cloth_rows[2].size() != CLOTH_SECTORS:
         return
     var hips: int = rig.target_keys["hips"]
     var rest_hips := skeleton.get_bone_global_rest(hips)
@@ -581,7 +581,8 @@ func solve_layered_cloth() -> void:
             var transform: Transform3D = transforms[ids[i]]
             position += (transform * rest_point)*float(weights[i])
         points.append(position-rest_hips.origin)
-    for row in cloth_rows:
+    for row_index in range(cloth_rows.size()):
+        var row: Array = cloth_rows[row_index]
         var directions: Array[Vector2] = []
         var supports := PackedFloat32Array()
         var row_point: Vector3 = row[0]["point"]
@@ -610,7 +611,9 @@ func solve_layered_cloth() -> void:
                 var dot := direction.dot(directions[j])
                 if dot > .10 and is_finite(supports[j]):
                     desired = minf(desired,supports[j]/dot)
-            var offset := clampf(desired-base_radius,-.015,.24) if is_finite(desired) else 0.0
+            # Never shrink the hoodie rim. It only yields outward when
+            # the measured thigh/pelvis envelope actually requires it.
+            var offset := clampf(desired-base_radius,0.0 if row_index==0 else -.015,.24) if is_finite(desired) else 0.0
             # No Y displacement and no leg rotation: the hem follows
             # the moving leg silhouette without climbing up the thigh.
             var displacement := Vector3(direction.x*offset,0.0,direction.y*offset)

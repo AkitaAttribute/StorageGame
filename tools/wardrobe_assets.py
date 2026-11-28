@@ -444,7 +444,7 @@ def add_wardrobe(doc, raw_bin, cache):
             # Fit two rows of angular drivers around the real skin envelope.
             # No extra skeleton or per-frame triangle collision is needed.
             sectors=24
-            rows=(global_hem-.018,target_bottom)
+            rows=(global_hem+.008,global_hem-.036,target_bottom)
             body_points=[]
             for prim in doc["meshes"][base["mesh"]]["primitives"]:
                 name=doc["materials"][prim["material"]].get("name","")
@@ -462,7 +462,8 @@ def add_wardrobe(doc, raw_bin, cache):
                 supports=[max(x*dx+z*dz for x,z in points)+.014 for dx,dz in directions]
                 return [min(s/(dx*nx+dz*nz) for s,(nx,nz) in zip(supports,directions) if dx*nx+dz*nz>.10)
                         for dx,dz in directions]
-            ring_radii=[row_radii(y) for y in rows]
+            ring_radii=[[seam(i*2*math.pi/sectors)[1] for i in range(sectors)],
+                        row_radii(rows[1]),row_radii(rows[2])]
             ring_joints=[]
             hip_node=target_human["hips"]
             hip_matrix=target_rest[hip_joint]
@@ -482,6 +483,30 @@ def add_wardrobe(doc, raw_bin, cache):
                 ring_joints.append(ids)
             target_skin["inverseBindMatrices"]=accessor(target_bind,"MAT4",5126,None)
             print("WARDROBE_CLOTH_DRIVERS",len(ring_joints)*sectors,"radii",min(map(min,ring_radii)),max(map(max,ring_radii)))
+            # Both garments share the same two angular drivers at the rim.
+            # Only the open hoodie's bottom 65 mm receives new weights;
+            # exterior bind positions, normals, UVs and faces stay exact.
+            def angular_driver(dx,dz,row):
+                angle=(math.atan2(dz,dx)%(2*math.pi))*sectors/(2*math.pi)
+                s0=int(angle)%sectors
+                s1=(s0+1)%sectors
+                f=angle-int(angle)
+                return (ring_joints[row][s0],ring_joints[row][s1]),(1.-f,f),s0,s1,f
+            new_hood_j=[];new_hood_w=[]
+            for v,js,ws in zip(hoodie_positions,hoodie_joints,hoodie_weights):
+                dx,dz=v[0]-hips[0],v[2]-hips[2]
+                radial=math.hypot(dx,dz)
+                amount=0.
+                if radial>.035 and abs(dx)<.28 and v[1]<global_hem+.09:
+                    sy,sr,_,_=seam(math.atan2(dz,dx))
+                    if abs(radial-sr)<.095:
+                        amount=1.-smooth(.003,.065,v[1]-sy)
+                if amount>0:
+                    dj,dw,_,_,_=angular_driver(dx,dz,0)
+                    js,ws=blend_weights([(js,ws,1.-amount),(dj,dw,amount)])
+                new_hood_j.append(js);new_hood_w.append(ws)
+            open_hoodie["attributes"]["JOINTS_0"]=accessor(new_hood_j,"VEC4",5123,34962)
+            open_hoodie["attributes"]["WEIGHTS_0"]=accessor(new_hood_w,"VEC4",5126,34962)
             # The original skirt can contain a hidden center fan. Do not
             # stretch it into a horizontal cap through the thighs.
             si=[v for k in range(0,len(si),3)
@@ -500,29 +525,24 @@ def add_wardrobe(doc, raw_bin, cache):
                 # Release the pleats only after they pass beneath the hem.
                 # Extend into the hoodie rather than leaving the top edge
                 # at its opening. Keep the hidden seam inside the exact rim.
-                y=(seam_y+.022)+(target_bottom-seam_y-.022)*t
-                # Taper the concealed return into the body of the hoodie.
-                # At the visible opening the skirt approaches the exact
-                # rim, while its upper edge remains safely inside.
-                inner=max(.025,seam_radius-.005-.025*smooth(seam_y,seam_y+.022,y))
-                angle=(math.atan2(dz,dx)%(2*math.pi))*sectors/(2*math.pi)
-                s0=int(angle)%sectors
-                s1=(s0+1)%sectors
-                f=angle-int(angle)
-                row_mix=max(0.,min(1.,(rows[0]-y)/(rows[0]-rows[1])))
-                r0=ring_radii[0][s0]*(1.-f)+ring_radii[0][s1]*f
-                r1=ring_radii[1][s0]*(1.-f)+ring_radii[1][s1]*f
-                # Keep the existing pleat relief small; the leg envelope,
-                # not the old flared skirt radius, defines the silhouette.
+                y=(seam_y+.012)+(target_bottom-seam_y-.012)*t
+                inner=max(.025,seam_radius-.007-.012*smooth(seam_y,seam_y+.012,y))
+                a=0 if y>rows[1] else 1
+                b=a+1
+                aj,aw,s0,s1,f=angular_driver(dx,dz,a)
+                bj,bw,_,_,_=angular_driver(dx,dz,b)
+                # The upper seam follows exactly the same drivers as the
+                # hoodie rim, then transitions to lower leg-driven rows.
+                row_mix=(smooth(.016,.045,seam_y-y) if a==0
+                         else max(0.,min(1.,(rows[a]-y)/(rows[a]-rows[b]))))
+                r0=(inner if a==0 else ring_radii[a][s0]*(1.-f)+ring_radii[a][s1]*f)
+                r1=ring_radii[b][s0]*(1.-f)+ring_radii[b][s1]*f
                 pleat=max(0.,min(.009,(radius-.12)*.16))
-                release=smooth(.012,.037,seam_y-y)
-                rad=inner+(r0*(1.-row_mix)+r1*row_mix+pleat-inner)*release
+                rad=r0*(1.-row_mix)+(r1+pleat)*row_mix
                 if radius>1e-8:
                     x,z=hips[0]+dx/radius*rad,hips[2]+dz/radius*rad
                 new_pos.append((x,y,z))
-                drivers=(ring_joints[0][s0],ring_joints[0][s1],ring_joints[1][s0],ring_joints[1][s1])
-                driver_weights=((1.-row_mix)*(1.-f),(1.-row_mix)*f,row_mix*(1.-f),row_mix*f)
-                js,ws=blend_weights([(drivers,driver_weights,release),(hood_j,hood_w,1.-release)])
+                js,ws=blend_weights([(aj,aw,1.-row_mix),(bj,bw,row_mix)])
                 new_j.append(js);new_w.append(ws)
             sums=[[0.,0.,0.] for _ in chosen]
             for k in range(0,len(si),3):
