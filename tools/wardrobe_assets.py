@@ -533,12 +533,14 @@ def add_wardrobe(doc, raw_bin, cache):
                 bj,bw,_,_,_=angular_driver(dx,dz,b)
                 # The upper seam follows exactly the same drivers as the
                 # hoodie rim, then transitions to lower leg-driven rows.
-                row_mix=(smooth(.016,.045,seam_y-y) if a==0
+                # The upper interval must end at exactly the middle
+                # driver row, including where the hoodie rim is uneven.
+                row_mix=(smooth(.008,seam_y-rows[1],seam_y-y) if a==0
                          else max(0.,min(1.,(rows[a]-y)/(rows[a]-rows[b]))))
                 r0=(inner if a==0 else ring_radii[a][s0]*(1.-f)+ring_radii[a][s1]*f)
                 r1=ring_radii[b][s0]*(1.-f)+ring_radii[b][s1]*f
                 pleat=max(0.,min(.009,(radius-.12)*.16))
-                rad=r0*(1.-row_mix)+(r1+pleat)*row_mix
+                rad=r0*(1.-row_mix)+r1*row_mix+pleat*smooth(.015,.060,seam_y-y)
                 if radius>1e-8:
                     x,z=hips[0]+dx/radius*rad,hips[2]+dz/radius*rad
                 new_pos.append((x,y,z))

@@ -1976,8 +1976,13 @@ func _wardrobe_visual() -> void:
                 natural_gait.limit_torso(0.0 if pose == "idle" else 1.0)
                 natural_gait.keep_arms_clear(1.0/60.0,0.0 if pose == "idle" else SPEED,false,pose,0.30)
                 secondary_collision.tick(1.0/60.0,natural_gait,false)
-            for view in ["front","back"]:
+            var views := ["front","back"]
+            if top_id == "hoodie" and bottom_id == "original":
+                views.append_array(["left","right"])
+            for view in views:
                 var offset := Vector3(0.25,-0.10,2.65 if view == "front" else -2.65)
+                if view == "left" or view == "right":
+                    offset = Vector3(2.65 if view == "left" else -2.65,-0.10,0.25)
                 camera.global_position = focus+visual.global_transform.basis*offset
                 camera.look_at(focus,Vector3.UP)
                 await get_tree().process_frame

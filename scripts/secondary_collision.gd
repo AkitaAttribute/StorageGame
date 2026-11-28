@@ -591,6 +591,10 @@ func solve_layered_cloth() -> void:
             var p: Vector3 = entry["point"]
             directions.append(Vector2(p.x-rest_hips.origin.x,p.z-rest_hips.origin.z).normalized())
             supports.append(-INF)
+        # The overlapping upper edge is inset from the hoodie rim by
+        # up to 19 mm. Reserve that inset plus the angular interpolation
+        # error above the normal cloth clearance; do not enlarge the hem.
+        var clearance := .048 if row_index==0 else (.034 if row_index==1 else .025)
         for point in points:
             # A row protects its adjacent interpolated fabric too.
             # Use a conservative vertical band so the space between
@@ -599,7 +603,7 @@ func solve_layered_cloth() -> void:
                 continue
             var horizontal := Vector2(point.x,point.z)
             for sector in range(CLOTH_SECTORS):
-                supports[sector] = maxf(supports[sector],horizontal.dot(directions[sector])+.025)
+                supports[sector] = maxf(supports[sector],horizontal.dot(directions[sector])+clearance)
         for sector in range(CLOTH_SECTORS):
             var entry: Dictionary = row[sector]
             var bone: int = entry["bone"]
