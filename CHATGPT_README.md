@@ -67,6 +67,8 @@ text(await tools.mcp__GitHub__update_ref({
 
 ## 4. Maintaining these documents
 
+- **Mandatory update on every push:** Before each repository push, update `WORKING_HISTORY.md` in the same commit (including documentation-only changes, fixes to failed builds, and follow-up revisions). This is a required part of the push, not an optional end-of-session task. Record what changed, why, relevant user feedback, tests already performed, and any remaining work. Record the previous build's actual outcome and link when known; mark the new build as unverified until CI finishes. Never invent results. On subsequent pushes, reconcile pending results with actual CI and carry unresolved issues forward. At the start of every new development task, read the latest history and use it to guide implementation.
+
 - Keep this file limited to durable user directives, development workflow, and operational guidance. Only update it when those instructions change or need correction.
 - Record changes, commit and workflow references, failures, test results, user feedback, approved baselines, and remaining issues in WORKING_HISTORY.md. Keep chronological entries and distinguish verified results from proposed work.
 - Historical notes are not current instructions. Confirm the current source, build and release before making changes.

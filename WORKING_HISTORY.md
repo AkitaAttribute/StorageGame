@@ -165,3 +165,7 @@ User subsequently reported three remaining defects: a gap between hoodie and ski
 ## Documentation split — 2026-11-28
 
 Standing instructions now reside in CHATGPT_README.md; this file retains the historical technical record. User explicitly requires action by default for every prompt unless otherwise specified, and every triggered build followed through completion, with failures corrected and verification repeated. No gameplay code changed in the documentation split.
+
+## Mandatory working-history update per push — 2026-11-28
+
+User requires WORKING_HISTORY.md to be modified with every push so the history remains actively maintained and used. Added the mandatory same-commit requirement to CHATGPT_README.md, including documentation-only pushes, failed-build fixes, and follow-up revisions. Record actual prior build results, pending verification, and unresolved issues rather than claiming unverified success. Previous documentation split commit: 3efa65a4ec62fb842028c5ae0d9b3c40bb2a241d; workflow https://github.com/AkitaAttribute/StorageGame/actions/runs/46170281595 was in progress at the time of this update. No gameplay code changed. Build 73 skirt seam, lift and leg-contact feedback remains outstanding.
