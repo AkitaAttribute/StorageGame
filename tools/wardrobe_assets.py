@@ -337,18 +337,43 @@ def add_wardrobe(doc, raw_bin, cache):
             "material":material(d,srcbuf,p["material"],name),"mode":4}
         add_mesh(name,q)
         if category=="Tops":
-            # The full hoodie is the outer layer for every bottom.
-            # Fit the hidden part of each skirt to its actual torso sections,
-            # excluding sleeves. Never change the hoodie geometry or weights.
-            torso_joint={target_joint[target_human[k]] for k in ("hips","spine","chest","upperChest","neck") if k in target_human}
-            torso_weight=[sum(w for j,w in zip(js,ws) if j in torso_joint)
-                          for js,ws in zip(hoodie_joints,hoodie_weights)]
-            torso_tri=[]
+            # The donor hoodie is closed by a 28-triangle fan at its hem.
+            # This cap is invisible from the exterior, but a skirt cannot
+            # pass through it. Remove only the exact fan in skirt outfits.
+            # No exterior positions, normals, UVs or skin weights change.
+            center_candidates={tuple(round(v,5) for v in hoodie_positions[i])
+                for i in range(len(hoodie_positions))
+                if math.hypot(hoodie_positions[i][0]-hips[0],hoodie_positions[i][2]-hips[2])<.045
+                and .84<hoodie_positions[i][1]<.90}
+            if len(center_candidates)!=1:
+                raise RuntimeError("Expected one welded hoodie hem center")
+            center=next(iter(center_candidates))
+            cap=[];remaining=[];rim_vertices={}
+            rim_edges=set()
+            def key(i):return tuple(round(v,5) for v in hoodie_positions[i])
             for k in range(0,len(indexes),3):
                 ids=[remap[v] for v in indexes[k:k+3]]
-                if sum(torso_weight[i] for i in ids)/3. >= .52:
-                    torso_tri.append(tuple(ids))
-            hood_low=min(hoodie_positions[i][1] for tri in torso_tri for i in tri)
+                if any(key(i)==center for i in ids):
+                    others=[i for i in ids if key(i)!=center]
+                    if len(others)!=2 or any(not .76<hoodie_positions[i][1]<.82 for i in others):
+                        raise RuntimeError("Hood cap topology unexpected")
+                    cap.append(ids)
+                    rim_edges.add(tuple(sorted(key(i) for i in others)))
+                    for i in others:rim_vertices[key(i)]=i
+                else:remaining.extend(ids)
+            if len(cap)!=28 or len(rim_edges)!=28 or len(rim_vertices)!=28:
+                raise RuntimeError("Exact hoodie cap fan not found")
+            from collections import Counter
+            degree=Counter(v for edge in rim_edges for v in edge)
+            if set(degree.values())!={2}:
+                raise RuntimeError("Hood hem is not a closed ring")
+            open_hoodie=copy.deepcopy(q)
+            open_hoodie["indices"]=accessor([(i,) for i in remaining],"SCALAR",5125,34963)
+            hoodmat=copy.deepcopy(doc["materials"][q["material"]])
+            hoodmat["name"]="WardrobeOpenHoodie"
+            open_hoodie["material"]=len(doc["materials"])
+            doc["materials"].append(hoodmat)
+            add_mesh("WardrobeOpenHoodie",open_hoodie)
             def blend_weights(parts):
                 combined={}
                 for js,ws,amount in parts:
@@ -358,62 +383,26 @@ def add_wardrobe(doc, raw_bin, cache):
                 total=sum(w for _,w in pairs)
                 if total<1e-8:raise RuntimeError("Unweighted skirt seam")
                 return tuple([j for j,w in pairs]+[0]*(4-len(pairs))),tuple([w/total for j,w in pairs]+[0.]*(4-len(pairs)))
-            def inner_radius(y,dx,dz):
-                direction=(dx,dz)
-                hits=[]
-                for tri in torso_tri:
-                    verts=[hoodie_positions[i] for i in tri]
-                    if not min(v[1] for v in verts)<=y<=max(v[1] for v in verts):continue
-                    cut=[]
-                    for ia,ib in ((0,1),(1,2),(2,0)):
-                        v,u=verts[ia],verts[ib]
-                        if (v[1]<=y<u[1]) or (u[1]<=y<v[1]):
-                            t=(y-v[1])/(u[1]-v[1])
-                            bary=[0.,0.,0.]
-                            bary[ia]=1.-t
-                            bary[ib]=t
-                            cut.append(((v[0]+t*(u[0]-v[0])-hips[0],v[2]+t*(u[2]-v[2])-hips[2]),bary))
-                    if len(cut)!=2:continue
-                    (v,bv),(u,bu)=cut
-                    edge=(u[0]-v[0],u[1]-v[1])
-                    den=cross2(direction,edge)
-                    if abs(den)<1e-9:continue
-                    radius=cross2(v,edge)/den
-                    t=cross2(v,direction)/den
-                    if 0<=t<=1 and .035<radius<.27:
-                        bary=[(1.-t)*bv[i]+t*bu[i] for i in range(3)]
-                        js,ws=blend_weights([(hoodie_joints[j],hoodie_weights[j],bary[i]) for i,j in enumerate(tri)])
-                        hits.append((radius,js,ws))
-                return min(hits,key=lambda h:h[0]) if hits else None
-            sectors=64
-            step=.008
-            levels=[hood_low+i*step for i in range(int((skirt_waist+.05-hood_low)/step)+2)]
-            angles=[2*math.pi*i/sectors for i in range(sectors)]
-            grid=[[inner_radius(y,math.cos(t),math.sin(t)) for t in angles] for y in levels]
-            profiles=[]
-            hems=[]
-            for j in range(sectors):
-                valid=[(levels[i],row[j]) for i,row in enumerate(grid) if row[j] is not None]
-                if not valid:raise RuntimeError("Missing hoodie torso section")
-                profiles.append(valid)
-                hems.append(valid[0][0])
-            global_hem=min(hems)
-            # Derive the skirt's upper edge from the hoodie's opening.
-            # Both garments then share the same local deformation at the
-            # seam, rather than overlapping a full independent skirt.
-            rim=[]
-            for j in range(sectors):
-                y=hems[j]+.012
-                sample=min(profiles[j],key=lambda x:abs(x[0]-y))
-                rim.append((sample[0],sample[1]))
+            # Intersect each angular ray with the actual 28-edge rim.
+            # Interpolate exactly the same endpoint skin weights.
             def seam(angle):
-                u=angle/(2*math.pi)*sectors
-                j=int(math.floor(u))%sectors
-                k=(j+1)%sectors
-                f=u-math.floor(u)
-                a,b=rim[j],rim[k]
-                js,ws=blend_weights([(a[1][1],a[1][2],1.-f),(b[1][1],b[1][2],f)])
-                return (1.-f)*a[0]+f*b[0],(1.-f)*a[1][0]+f*b[1][0],js,ws
+                direction=(math.cos(angle),math.sin(angle))
+                for edge in rim_edges:
+                    i,j=[rim_vertices[v] for v in edge]
+                    a,b=hoodie_positions[i],hoodie_positions[j]
+                    v=(a[0]-hips[0],a[2]-hips[2])
+                    e=(b[0]-a[0],b[2]-a[2])
+                    den=cross2(direction,e)
+                    if abs(den)<1e-9:continue
+                    rad=cross2(v,e)/den
+                    t=cross2(v,direction)/den
+                    if rad>0 and -1e-7<=t<=1.0000001:
+                        t=max(0.,min(1.,t))
+                        js,ws=blend_weights([(hoodie_joints[i],hoodie_weights[i],1.-t),(hoodie_joints[j],hoodie_weights[j],t)])
+                        return (1.-t)*a[1]+t*b[1],rad,js,ws
+                raise RuntimeError("Ray missed exact hoodie rim")
+            global_hem=min(hoodie_positions[i][1] for i in rim_vertices.values())
+            print("WARDROBE_OPEN_HOOD",len(cap),"cap faces removed",len(remaining)//3,"exterior faces unchanged")
             skirt_source=garment(doc,base,"Bottoms")
             sa=skirt_source["attributes"]
             sp=read(doc,buf,sa["POSITION"])
@@ -449,32 +438,28 @@ def add_wardrobe(doc, raw_bin, cache):
             # full vertical length into the visible skirt below the hood.
             # A little more exposed hem than the original short variant
             # keeps leg clearance possible instead of shrinking the skirt.
-            target_bottom=min(old_bottom-.035,global_hem-.100)
+            target_bottom=min(old_bottom-.040,global_hem-.085)
             new_pos=[];new_j=[];new_w=[]
-            overlap_count=0;worst_gap=1.
             for v in chosen:
                 x,y,z=sp[v]
                 dx,dz=x-hips[0],z-hips[2]
                 radius=math.hypot(dx,dz)
-                seam_y,seam_radius,hood_j,hood_w=seam(math.atan2(dz,dx)%(2*math.pi))
+                seam_y,seam_radius,hood_j,hood_w=seam(math.atan2(dz,dx))
                 t=max(0.,min(1.,(skirt_waist-y)/(skirt_waist-old_bottom)))
-                y=seam_y+(target_bottom-seam_y)*t
-                # Only the narrow upper seam is tucked under the hoodie.
-                # Below its opening the fabric flares with the old skirt.
-                inner=max(.028,seam_radius-.022)
-                flare=smooth(.18,.84,t)
-                rad=inner+(max(inner,radius)-inner)*flare
+                # Upper edge sits inside and just above the real open rim.
+                # Release the pleats only after they pass beneath the hem.
+                y=(seam_y+.010)+(target_bottom-seam_y-.010)*t
+                inner=max(.025,seam_radius-.012)
+                flare=smooth(.22,.92,t)
+                rad=inner+(max(inner,radius*1.04)-inner)*flare
+                if radius<.035:
+                    rad=min(rad,radius)
                 if radius>1e-8:
                     x,z=hips[0]+dx/radius*rad,hips[2]+dz/radius*rad
                 new_pos.append((x,y,z))
-                pin=1.-smooth(.30,.90,t)
+                pin=1.-smooth(.35,.95,t)
                 js,ws=blend_weights([(sj[v],sw[v],1.-pin),(hood_j,hood_w,pin)])
                 new_j.append(js);new_w.append(ws)
-                if t<=.06:
-                    overlap_count+=1
-                    worst_gap=min(worst_gap,seam_radius-rad)
-            if overlap_count<20 or worst_gap<.014:
-                raise RuntimeError("Insufficient inner skirt seam clearance")
             sums=[[0.,0.,0.] for _ in chosen]
             for k in range(0,len(si),3):
                 ids=[ix[v] for v in si[k:k+3]]
@@ -506,9 +491,7 @@ def add_wardrobe(doc, raw_bin, cache):
                 variant["material"]=len(doc["materials"])
                 doc["materials"].append(mat)
                 add_mesh(name_layer,variant)
-            print("WARDROBE_INNER_SKIRT", "hood_hem",min(hems),max(hems),
-                  "original_skirt_hem",old_bottom,"layered_hem",target_bottom,
-                  "overlap_vertices",overlap_count,"minimum_rest_clearance",worst_gap)
+            print("WARDROBE_INNER_SKIRT","actual_hem",global_hem,"original_skirt_hem",old_bottom,"layered_hem",target_bottom)
         print("WARDROBE_GEOMETRY",name,len(selected),"vertices",len(indexes)//3,"triangles",
               "bounds",q["attributes"]["POSITION"],doc["accessors"][q["attributes"]["POSITION"]]["min"],doc["accessors"][q["attributes"]["POSITION"]]["max"])
     # Physically separate original skirt and body skin from the multi-

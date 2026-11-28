@@ -1221,9 +1221,21 @@ func _smoke() -> void:
     var full_hoodie: MeshInstance3D = wardrobe.variants["tophoodie"]
     var hoodie_transform := full_hoodie.transform
     var hoodie_mesh := full_hoodie.mesh
+    var open_mesh := wardrobe.open_hoodie.mesh
+    var original_arrays := hoodie_mesh.surface_get_arrays(0)
+    var open_arrays := open_mesh.surface_get_arrays(0)
+    if original_arrays[Mesh.ARRAY_INDEX].size() - open_arrays[Mesh.ARRAY_INDEX].size() != 84:
+        push_error("Open hoodie must remove exactly 28 hidden cap faces")
+        get_tree().quit(1)
+        return
+    for channel in [Mesh.ARRAY_VERTEX,Mesh.ARRAY_NORMAL,Mesh.ARRAY_TEX_UV,Mesh.ARRAY_BONES,Mesh.ARRAY_WEIGHTS]:
+        if original_arrays[channel] != open_arrays[channel]:
+            push_error("Exterior hoodie geometry or skin data changed")
+            get_tree().quit(1)
+            return
     for skirt_id in ["original","uniform"]:
         wardrobe.choose("bottom",skirt_id)
-        if not full_hoodie.visible or full_hoodie.mesh != hoodie_mesh or not full_hoodie.transform.is_equal_approx(hoodie_transform) or not wardrobe.consistent():
+        if full_hoodie.visible or not wardrobe.open_hoodie.visible or full_hoodie.mesh != hoodie_mesh or not wardrobe.open_hoodie.transform.is_equal_approx(hoodie_transform) or not wardrobe.consistent():
             push_error("Hoodie changed when selecting inner skirt")
             get_tree().quit(1)
             return
@@ -1928,13 +1940,15 @@ func _wardrobe_visual() -> void:
                         secondary_collision.tick(1.0/60.0,natural_gait,false)
                     await get_tree().process_frame
                     await RenderingServer.frame_post_draw
-                    var crossings: int = layer_check.check(wardrobe.variants["tophoodie"],wardrobe.layered_skirts["original"])
+                    var crossings: int = layer_check.check(wardrobe.open_hoodie,wardrobe.layered_skirts["original"])
                     print("WARDROBE_LAYER_POSE ",pose_name," phase=",phase," intersections=",crossings)
                     if crossings < 0:
                         push_error("Unable to bake garment geometry for verification")
                         get_tree().quit(1)
                         return
                     seam_crossings += crossings
+                    var body_crossings: int = layer_check.check(wardrobe.hoodie_body,wardrobe.layered_skirts["original"])
+                    print("WARDROBE_SKIRT_BODY_POSE ",pose_name," phase=",phase," intersections=",body_crossings)
         for pose in ["idle","walk"]:
             var clip: StringName = idle if pose == "idle" else walk
             animator.play(clip)
