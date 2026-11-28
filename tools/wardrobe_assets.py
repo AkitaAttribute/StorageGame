@@ -347,30 +347,47 @@ def add_wardrobe(doc, raw_bin, cache):
             for k in range(0,len(indexes),3):
                 ids=[remap[v] for v in indexes[k:k+3]]
                 if sum(torso_weight[i] for i in ids)/3. >= .52:
-                    torso_tri.append(tuple(hoodie_positions[i] for i in ids))
-            hood_low=min(v[1] for tri in torso_tri for v in tri)
+                    torso_tri.append(tuple(ids))
+            hood_low=min(hoodie_positions[i][1] for tri in torso_tri for i in tri)
+            def blend_weights(parts):
+                combined={}
+                for js,ws,amount in parts:
+                    for j,w in zip(js,ws):
+                        if w>1e-7:combined[j]=combined.get(j,0.)+w*amount
+                pairs=sorted(combined.items(),key=lambda x:-x[1])[:4]
+                total=sum(w for _,w in pairs)
+                if total<1e-8:raise RuntimeError("Unweighted skirt seam")
+                return tuple([j for j,w in pairs]+[0]*(4-len(pairs))),tuple([w/total for j,w in pairs]+[0.]*(4-len(pairs)))
             def inner_radius(y,dx,dz):
                 direction=(dx,dz)
                 hits=[]
                 for tri in torso_tri:
-                    if not min(v[1] for v in tri)<=y<=max(v[1] for v in tri):continue
+                    verts=[hoodie_positions[i] for i in tri]
+                    if not min(v[1] for v in verts)<=y<=max(v[1] for v in verts):continue
                     cut=[]
-                    for v,u in zip(tri,tri[1:]+tri[:1]):
+                    for ia,ib in ((0,1),(1,2),(2,0)):
+                        v,u=verts[ia],verts[ib]
                         if (v[1]<=y<u[1]) or (u[1]<=y<v[1]):
                             t=(y-v[1])/(u[1]-v[1])
-                            cut.append((v[0]+t*(u[0]-v[0])-hips[0],v[2]+t*(u[2]-v[2])-hips[2]))
+                            bary=[0.,0.,0.]
+                            bary[ia]=1.-t
+                            bary[ib]=t
+                            cut.append(((v[0]+t*(u[0]-v[0])-hips[0],v[2]+t*(u[2]-v[2])-hips[2]),bary))
                     if len(cut)!=2:continue
-                    v,u=cut
+                    (v,bv),(u,bu)=cut
                     edge=(u[0]-v[0],u[1]-v[1])
                     den=cross2(direction,edge)
                     if abs(den)<1e-9:continue
                     radius=cross2(v,edge)/den
                     t=cross2(v,direction)/den
-                    if 0<=t<=1 and .035<radius<.27:hits.append(radius)
-                return min(hits) if hits else None
-            sectors=48
-            step=.0125
-            levels=[hood_low+i*step for i in range(int((skirt_waist+.04-hood_low)/step)+2)]
+                    if 0<=t<=1 and .035<radius<.27:
+                        bary=[(1.-t)*bv[i]+t*bu[i] for i in range(3)]
+                        js,ws=blend_weights([(hoodie_joints[j],hoodie_weights[j],bary[i]) for i,j in enumerate(tri)])
+                        hits.append((radius,js,ws))
+                return min(hits,key=lambda h:h[0]) if hits else None
+            sectors=64
+            step=.008
+            levels=[hood_low+i*step for i in range(int((skirt_waist+.05-hood_low)/step)+2)]
             angles=[2*math.pi*i/sectors for i in range(sectors)]
             grid=[[inner_radius(y,math.cos(t),math.sin(t)) for t in angles] for y in levels]
             profiles=[]
@@ -380,14 +397,18 @@ def add_wardrobe(doc, raw_bin, cache):
                 if not valid:raise RuntimeError("Missing hoodie torso section")
                 profiles.append(valid)
                 hems.append(valid[0][0])
+            global_hem=min(hems)
             def section_limit(y,angle):
                 u=angle/(2*math.pi)*sectors
                 j=int(math.floor(u))%sectors
                 k=(j+1)%sectors
                 f=u-math.floor(u)
-                def radius_at(j):
+                def at_sector(j):
                     return min(profiles[j],key=lambda x:abs(x[0]-y))[1]
-                return (1-f)*radius_at(j)+f*radius_at(k),(1-f)*hems[j]+f*hems[k]
+                v,w=at_sector(j),at_sector(k)
+                js,ws=blend_weights([(v[1],v[2],1.-f),(w[1],w[2],f)])
+                radius=min(at_sector(i%sectors)[0] for i in (j-1,j,k,k+1))
+                return radius,js,ws
             skirt_source=garment(doc,base,"Bottoms")
             sa=skirt_source["attributes"]
             sp=read(doc,buf,sa["POSITION"])
@@ -396,6 +417,26 @@ def add_wardrobe(doc, raw_bin, cache):
             sw=read(doc,buf,sa["WEIGHTS_0"])
             su=read(doc,buf,sa["TEXCOORD_0"])
             si=[v[0] for v in read(doc,buf,skirt_source["indices"])]
+            # Subdivide once so no long triangle can bridge a narrow
+            # fabric clearance region between its original vertices.
+            edges={}
+            def midpoint(a,b):
+                key=tuple(sorted((a,b)))
+                if key in edges:return edges[key]
+                i=len(sp)
+                sp.append(tuple((v+w)*.5 for v,w in zip(sp[a],sp[b])))
+                sn.append(tuple((v+w)*.5 for v,w in zip(sn[a],sn[b])))
+                su.append(tuple((v+w)*.5 for v,w in zip(su[a],su[b])))
+                js,ws=blend_weights([(sj[a],sw[a],.5),(sj[b],sw[b],.5)])
+                sj.append(js);sw.append(ws)
+                edges[key]=i
+                return i
+            fine=[]
+            for i in range(0,len(si),3):
+                a,b,c=si[i:i+3]
+                ab,bc,ca=midpoint(a,b),midpoint(b,c),midpoint(c,a)
+                fine.extend((a,ab,ca,ab,b,bc,ca,bc,c,ab,bc,ca))
+            si=fine
             chosen=sorted(set(si))
             ix={v:i for i,v in enumerate(chosen)}
             old_bottom=min(sp[i][1] for i in chosen)
@@ -408,28 +449,25 @@ def add_wardrobe(doc, raw_bin, cache):
                 y-=extension*(1.-smooth(old_bottom,skirt_waist,y))
                 dx,dz=x-hips[0],z-hips[2]
                 radius=math.hypot(dx,dz)
-                fit,hem=section_limit(y,math.atan2(dz,dx)%(2*math.pi))
-                # Hidden fabric stays inside; exposed lower pleats retain
-                # their shape and original skirt-chain weights.
-                contact=smooth(hem-.075,hem-.025,y)
-                target=min(radius,max(.025,fit-.025))
+                fit,hood_j,hood_w=section_limit(y,math.atan2(dz,dx)%(2*math.pi))
+                # Do not release pleats at the higher front edge. Keep the
+                # whole skirt inside the lowest hoodie hem, with a narrow
+                # transition below it. Use the OUTER garment's exact skin
+                # influences through the overlap, not independently moving
+                # skirt bones or a generic pelvis approximation.
+                contact=smooth(global_hem-.060,global_hem-.012,y)
+                target=min(radius,max(.023,fit-.037))
                 rad=radius+(target-radius)*contact
                 if radius>1e-8:
                     x,z=hips[0]+dx/radius*rad,hips[2]+dz/radius*rad
                 new_pos.append((x,y,z))
-                pin=smooth(hem-.085,hem+.025,y)*.92
-                combined={}
-                for joint,weight in zip(sj[v],sw[v]):
-                    if weight>1e-6:combined[joint]=combined.get(joint,0.)+weight*(1.-pin)
-                combined[hip_joint]=combined.get(hip_joint,0.)+pin
-                pairs=sorted(combined.items(),key=lambda x:-x[1])[:4]
-                total=sum(weight for _,weight in pairs)
-                new_j.append(tuple([joint for joint,_ in pairs]+[0]*(4-len(pairs))))
-                new_w.append(tuple([weight/total for _,weight in pairs]+[0.]*(4-len(pairs))))
-                if y>=hem+.005:
+                pin=smooth(global_hem-.075,global_hem-.018,y)
+                js,ws=blend_weights([(sj[v],sw[v],1.-pin),(hood_j,hood_w,pin)])
+                new_j.append(js);new_w.append(ws)
+                if y>=global_hem+.005:
                     overlap_count+=1
                     worst_gap=min(worst_gap,fit-rad)
-            if overlap_count<20 or worst_gap<.015:
+            if overlap_count<20 or worst_gap<.025:
                 raise RuntimeError("Insufficient inner skirt clearance")
             sums=[[0.,0.,0.] for _ in chosen]
             for k in range(0,len(si),3):

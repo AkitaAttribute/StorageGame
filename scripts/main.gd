@@ -1903,12 +1903,38 @@ func _wardrobe_visual() -> void:
     camera.fov = 37.0
     var focus := visual.global_position + Vector3(0,1.03,0)
     var combinations := [["original","trousers"],["hoodie","trousers"],["hoodie","original"],["original","original"]]
+    var layer_check = preload("res://tools/wardrobe_layer_check.gd").new()
+    var seam_crossings := 0
     for outfit in combinations:
         var top_id: String = outfit[0]
         var bottom_id: String = outfit[1]
         wardrobe.choose("top",top_id)
         wardrobe.choose("bottom",bottom_id)
         secondary_collision.set_outfit(top_id,bottom_id)
+        if top_id == "hoodie" and bottom_id == "original":
+            # Check 12 distinct phases of both complete animation cycles
+            # after the actual secondary collision pass, using the rendered
+            # skin rather than the original bind pose or bone proxies.
+            for pose_name in ["idle","walk"]:
+                var test_clip: StringName = idle if pose_name == "idle" else walk
+                animator.play(test_clip)
+                for sample in range(12):
+                    var phase := float(sample)/12.0
+                    animator.seek(animator.get_animation(test_clip).length*phase,true)
+                    for repeat in range(12):
+                        retargeter.apply_pose()
+                        natural_gait.limit_torso(0.0 if pose_name == "idle" else 1.0)
+                        natural_gait.keep_arms_clear(1.0/60.0,0.0 if pose_name == "idle" else SPEED,false,pose_name,phase)
+                        secondary_collision.tick(1.0/60.0,natural_gait,false)
+                    await get_tree().process_frame
+                    await RenderingServer.frame_post_draw
+                    var crossings: int = layer_check.check(wardrobe.variants["tophoodie"],wardrobe.layered_skirts["original"])
+                    print("WARDROBE_LAYER_POSE ",pose_name," phase=",phase," intersections=",crossings)
+                    if crossings < 0:
+                        push_error("Unable to bake garment geometry for verification")
+                        get_tree().quit(1)
+                        return
+                    seam_crossings += crossings
         for pose in ["idle","walk"]:
             var clip: StringName = idle if pose == "idle" else walk
             animator.play(clip)
@@ -1943,5 +1969,6 @@ func _wardrobe_visual() -> void:
                 if cropped.save_png(filename) != OK:
                     get_tree().quit(1)
                     return
+    print("WARDROBE_LAYER_TOTAL ",seam_crossings)
     print("WARDROBE_VISUAL_PASS")
     get_tree().quit()

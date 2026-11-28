@@ -137,7 +137,7 @@ jobs:
         run: |
           set -euo pipefail
           export XDG_DATA_HOME="$(mktemp -d)"
-          timeout 90s xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 godot --path . --resolution 960x540 -- --wardrobe-visual 2>&1 | tee /tmp/wardrobe-visual.log
+          timeout 150s xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 godot --path . --resolution 960x540 -- --wardrobe-visual 2>&1 | tee /tmp/wardrobe-visual.log
           grep -F WARDROBE_VISUAL_PASS /tmp/wardrobe-visual.log
           test "$(find /tmp/storage-wardrobe-visual -name '*.png' | wc -l)" -eq 16
           python3 - <<'PY'
@@ -146,6 +146,7 @@ jobs:
           for p in sorted(Path("/tmp/storage-wardrobe-visual").glob("*.png")):
               print("WARDROBE_RENDER",p.name,base64.b64encode(p.read_bytes()).decode())
           PY
+          grep -Fx "WARDROBE_LAYER_TOTAL 0" /tmp/wardrobe-visual.log
 
       - name: Upload wardrobe verification views
         uses: actions/upload-artifact@v4
