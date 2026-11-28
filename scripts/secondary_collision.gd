@@ -591,10 +591,9 @@ func solve_layered_cloth() -> void:
             var p: Vector3 = entry["point"]
             directions.append(Vector2(p.x-rest_hips.origin.x,p.z-rest_hips.origin.z).normalized())
             supports.append(-INF)
-        # The overlapping upper edge is inset from the hoodie rim by
-        # up to 19 mm. Reserve that inset plus the angular interpolation
-        # error above the normal cloth clearance; do not enlarge the hem.
-        var clearance := .048 if row_index==0 else (.034 if row_index==1 else .025)
+        # Compensate for the inset waistband without widening the
+        # whole garment. The open shell has no interior chords.
+        var clearance := .032 if row_index==0 else (.027 if row_index==1 else .025)
         for point in points:
             # A row protects its adjacent interpolated fabric too.
             # Use a conservative vertical band so the space between

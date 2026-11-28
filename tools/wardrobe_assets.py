@@ -411,33 +411,9 @@ def add_wardrobe(doc, raw_bin, cache):
             sw=read(doc,buf,sa["WEIGHTS_0"])
             su=read(doc,buf,sa["TEXCOORD_0"])
             si=[v[0] for v in read(doc,buf,skirt_source["indices"])]
-            # Subdivide once so no long triangle can bridge a narrow
-            # fabric clearance region between its original vertices.
-            edges={}
-            def midpoint(a,b):
-                key=tuple(sorted((a,b)))
-                if key in edges:return edges[key]
-                i=len(sp)
-                sp.append(tuple((v+w)*.5 for v,w in zip(sp[a],sp[b])))
-                sn.append(tuple((v+w)*.5 for v,w in zip(sn[a],sn[b])))
-                su.append(tuple((v+w)*.5 for v,w in zip(su[a],su[b])))
-                js,ws=blend_weights([(sj[a],sw[a],.5),(sj[b],sw[b],.5)])
-                sj.append(js);sw.append(ws)
-                edges[key]=i
-                return i
-            fine=[]
-            for i in range(0,len(si),3):
-                a,b,c=si[i:i+3]
-                ab,bc,ca=midpoint(a,b),midpoint(b,c),midpoint(c,a)
-                fine.extend((a,ab,ca,ab,b,bc,ca,bc,c,ab,bc,ca))
-            si=fine
+            source_tris=[si[k:k+3] for k in range(0,len(si),3)]
             chosen=sorted(set(si))
-            ix={v:i for i,v in enumerate(chosen)}
             old_bottom=min(sp[i][1] for i in chosen)
-            # Preserve the donor skirt's UVs and pleats but remap the
-            # full vertical length into the visible skirt below the hood.
-            # A little more exposed hem than the original short variant
-            # keeps leg clearance possible instead of shrinking the skirt.
             target_bottom=min(old_bottom-.055,global_hem-.100)
             # Translation-only cloth drivers, independent of the original
             # spring skirt chains. Their bind poses are in the original skin.
@@ -507,73 +483,127 @@ def add_wardrobe(doc, raw_bin, cache):
                 new_hood_j.append(js);new_hood_w.append(ws)
             open_hoodie["attributes"]["JOINTS_0"]=accessor(new_hood_j,"VEC4",5123,34962)
             open_hoodie["attributes"]["WEIGHTS_0"]=accessor(new_hood_w,"VEC4",5126,34962)
-            # The original skirt can contain a hidden center fan. Do not
-            # stretch it into a horizontal cap through the thighs.
-            si=[v for k in range(0,len(si),3)
-                if all(math.hypot(sp[i][0]-hips[0],sp[i][2]-hips[2])>.035 for i in si[k:k+3])
-                for v in si[k:k+3]]
-            chosen=sorted(set(si))
-            ix={v:i for i,v in enumerate(chosen)}
-            new_pos=[];new_j=[];new_w=[]
-            for v in chosen:
-                x,y,z=sp[v]
-                dx,dz=x-hips[0],z-hips[2]
-                radius=math.hypot(dx,dz)
-                seam_y,seam_radius,hood_j,hood_w=seam(math.atan2(dz,dx))
-                t=max(0.,min(1.,(skirt_waist-y)/(skirt_waist-old_bottom)))
-                # Upper edge sits inside and just above the real open rim.
-                # Release the pleats only after they pass beneath the hem.
-                # Extend into the hoodie rather than leaving the top edge
-                # at its opening. Keep the hidden seam inside the exact rim.
-                y=(seam_y+.012)+(target_bottom-seam_y-.012)*t
-                inner=max(.025,seam_radius-.007-.012*smooth(seam_y,seam_y+.012,y))
-                a=0 if y>rows[1] else 1
-                b=a+1
-                aj,aw,s0,s1,f=angular_driver(dx,dz,a)
-                bj,bw,_,_,_=angular_driver(dx,dz,b)
-                # The upper seam follows exactly the same drivers as the
-                # hoodie rim, then transitions to lower leg-driven rows.
-                # The upper interval must end at exactly the middle
-                # driver row, including where the hoodie rim is uneven.
-                row_mix=(smooth(.008,seam_y-rows[1],seam_y-y) if a==0
-                         else max(0.,min(1.,(rows[a]-y)/(rows[a]-rows[b]))))
-                r0=(inner if a==0 else ring_radii[a][s0]*(1.-f)+ring_radii[a][s1]*f)
-                r1=ring_radii[b][s0]*(1.-f)+ring_radii[b][s1]*f
-                pleat=max(0.,min(.009,(radius-.12)*.16))
-                rad=r0*(1.-row_mix)+r1*row_mix+pleat*smooth(.015,.060,seam_y-y)
-                if radius>1e-8:
-                    x,z=hips[0]+dx/radius*rad,hips[2]+dz/radius*rad
-                new_pos.append((x,y,z))
-                js,ws=blend_weights([(aj,aw,1.-row_mix),(bj,bw,row_mix)])
-                new_j.append(js);new_w.append(ws)
-            sums=[[0.,0.,0.] for _ in chosen]
-            for k in range(0,len(si),3):
-                ids=[ix[v] for v in si[k:k+3]]
+            # Construct an explicitly open annular fabric surface. The
+            # source skirt contains internal/cap faces which cannot be
+            # safely remapped into a narrow band: they span the interior.
+            # Sample the original outer fabric UVs by horizontal ray,
+            # preserving the original textures on a regular pleated shell.
+            def sample_source(angle,y):
+                direction=(math.cos(angle),math.sin(angle))
+                y=max(old_bottom+.0008,min(skirt_waist-.0008,y))
+                best=None
+                for tri in source_tris:
+                    if not min(sp[i][1] for i in tri)<=y<=max(sp[i][1] for i in tri):
+                        continue
+                    hits=[]
+                    for a,b in zip(tri,tri[1:]+tri[:1]):
+                        pa,pb=sp[a],sp[b]
+                        if (pa[1]<=y<pb[1]) or (pb[1]<=y<pa[1]):
+                            t=(y-pa[1])/(pb[1]-pa[1])
+                            hits.append(((pa[0]+t*(pb[0]-pa[0])-hips[0],
+                                          pa[2]+t*(pb[2]-pa[2])-hips[2]),
+                                         tuple(su[a][j]+t*(su[b][j]-su[a][j]) for j in range(2))))
+                    if len(hits)!=2:continue
+                    (a,au),(b,bu)=hits
+                    edge=(b[0]-a[0],b[1]-a[1])
+                    den=cross2(direction,edge)
+                    if abs(den)<1e-9:continue
+                    rad=cross2(a,edge)/den
+                    t=cross2(a,direction)/den
+                    if rad>0 and -1e-7<=t<=1.0000001 and (best is None or rad>best[0]):
+                        best=(rad,tuple(au[j]+t*(bu[j]-au[j]) for j in range(2)))
+                if best is not None:return best
+                # At the uneven source hem some rays miss all triangles.
+                # Use the closest source surface sample in angle and height.
+                def distance(i):
+                    dx,dz=sp[i][0]-hips[0],sp[i][2]-hips[2]
+                    r=math.hypot(dx,dz)
+                    return (sp[i][1]-y)**2+.028*(1.-(dx*direction[0]+dz*direction[1])/max(r,.0001))+.001*(r<.035)
+                i=min(chosen,key=distance)
+                return math.hypot(sp[i][0]-hips[0],sp[i][2]-hips[2]),su[i]
+            # Include every actual hoodie rim angle, so the hidden return
+            # follows its irregular polygon rather than an approximation.
+            angles=[i*2*math.pi/96 for i in range(96)]
+            angles.extend(math.atan2(v[2]-hips[2],v[0]-hips[0])%(2*math.pi)
+                          for v in rim_vertices)
+            angles=sorted(set(angles))
+            angles=[v for i,v in enumerate(angles) if i==0 or v-angles[i-1]>.0005]
+            if 2*math.pi-angles[-1]<.0005:angles.pop()
+            angular_count=len(angles)
+            # Top return, exact rim, two transition rows and lower pleats.
+            # All mesh rows are strictly ordered in height, with no cap,
+            # inner cross-section, long chords or upward bone rotations.
+            row_count=9
+            new_pos=[];new_j=[];new_w=[];new_uv=[]
+            for row in range(row_count):
+                for angle in angles:
+                    dx,dz=math.cos(angle),math.sin(angle)
+                    seam_y,seam_radius,_,_=seam(angle)
+                    levels=(seam_y+.012,seam_y-.002,seam_y-.012,
+                            (seam_y-.012+rows[1])*.5,rows[1],
+                            rows[1]+(target_bottom-rows[1])*.25,
+                            rows[1]+(target_bottom-rows[1])*.50,
+                            rows[1]+(target_bottom-rows[1])*.75,target_bottom)
+                    y=levels[row]
+                    a=0 if row<=4 else 1
+                    b=a+1
+                    aj,aw,s0,s1,f=angular_driver(dx,dz,a)
+                    bj,bw,_,_,_=angular_driver(dx,dz,b)
+                    mix=(smooth(.008,seam_y-rows[1],seam_y-y) if a==0 else
+                         max(0.,min(1.,(rows[a]-y)/(rows[a]-rows[b]))))
+                    inner=seam_radius-.006-.010*smooth(seam_y,seam_y+.012,y)
+                    r0=inner if a==0 else ring_radii[a][s0]*(1.-f)+ring_radii[a][s1]*f
+                    r1=ring_radii[b][s0]*(1.-f)+ring_radii[b][s1]*f
+                    # Shallow outward-only pleat relief: never cut into
+                    # the measured leg envelope at a pleat valley.
+                    pleat=.007*(.5+.5*math.cos(20*angle))*smooth(.014,.062,seam_y-y)
+                    radius=r0*(1.-mix)+r1*mix+pleat
+                    if radius<=.025:raise RuntimeError("Invalid layered skirt radius")
+                    new_pos.append((hips[0]+dx*radius,y,hips[2]+dz*radius))
+                    js,ws=blend_weights([(aj,aw,1.-mix),(bj,bw,mix)])
+                    new_j.append(js);new_w.append(ws)
+                    source_t=max(0.,min(1.,(seam_y+.012-y)/(seam_y+.012-target_bottom)))
+                    _,uv=sample_source(angle,skirt_waist+(old_bottom-skirt_waist)*source_t)
+                    new_uv.append(uv)
+            # Duplicate the UV vertices at face boundaries where the source
+            # atlas has a seam; geometric positions/weights are identical.
+            indices=[]
+            for row in range(row_count-1):
+                for k in range(angular_count):
+                    j=(k+1)%angular_count
+                    a=row*angular_count+k;b=row*angular_count+j
+                    c=(row+1)*angular_count+k;d=(row+1)*angular_count+j
+                    indices.extend((a,b,c,b,d,c))
+            sums=[[0.,0.,0.] for _ in new_pos]
+            for k in range(0,len(indices),3):
+                ids=indices[k:k+3]
                 v,u,t=[new_pos[i] for i in ids]
                 ab=[u[j]-v[j] for j in range(3)]
                 ac=[t[j]-v[j] for j in range(3)]
                 normal=(ab[1]*ac[2]-ab[2]*ac[1],ab[2]*ac[0]-ab[0]*ac[2],ab[0]*ac[1]-ab[1]*ac[0])
                 for i in ids:
-                    sign=1. if sum(a*b for a,b in zip(sn[chosen[i]],normal))>=0 else -1.
-                    for j in range(3):sums[i][j]+=sign*normal[j]
+                    for j in range(3):sums[i][j]+=normal[j]
             new_normals=[]
             for i,normal in enumerate(sums):
                 length=math.sqrt(sum(v*v for v in normal))
-                new_normals.append(tuple(v/length for v in normal) if length>1e-9 else sn[chosen[i]])
+                if length<1e-10:raise RuntimeError("Degenerate layered fabric normal")
+                new_normals.append(tuple(v/length for v in normal))
             layered={"attributes":{
                 "POSITION":accessor(new_pos,"VEC3",5126,34962),
                 "NORMAL":accessor(new_normals,"VEC3",5126,34962),
-                "TEXCOORD_0":accessor([su[i] for i in chosen],"VEC2",5126,34962),
+                "TEXCOORD_0":accessor(new_uv,"VEC2",5126,34962),
                 "JOINTS_0":accessor(new_j,"VEC4",5123,34962),
                 "WEIGHTS_0":accessor(new_w,"VEC4",5126,34962)},
-                "indices":accessor([(ix[i],) for i in si],"SCALAR",5125,34963),
+                "indices":accessor([(i,) for i in indices],"SCALAR",5125,34963),
                 "mode":4}
+            print("WARDROBE_OPEN_SKIRT_SHELL",angular_count,row_count,len(indices)//3)
             for label,mi in [("Original",skirt_source["material"]),
                              ("Uniform",next(i for i,v in enumerate(doc["materials"]) if v.get("name")=="WardrobeBottomUniform"))]:
                 variant=copy.deepcopy(layered)
                 mat=copy.deepcopy(doc["materials"][mi])
                 name_layer="WardrobeLayeredSkirt"+label
                 mat["name"]=name_layer
+                mat["doubleSided"]=True
                 variant["material"]=len(doc["materials"])
                 doc["materials"].append(mat)
                 add_mesh(name_layer,variant)
