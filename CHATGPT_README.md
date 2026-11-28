@@ -1,6 +1,15 @@
 # StorageGame — ChatGPT development handoff
 
-Last updated: 2026-11-27. This is the current engineering handoff for a new ChatGPT conversation, not the player-facing README. Read this file, then inspect current source and CI before changing anything. The ordinary README contains chronological notes, some superseded by later changes.
+Last updated: 2026-11-28. This is the current engineering handoff for a new ChatGPT conversation, not the player-facing README. Read this file, then inspect current source and CI before changing anything. The ordinary README contains chronological notes, some superseded by later changes.
+
+## Standing user instructions — mandatory for every development conversation (2026-11-28)
+
+1. **Act on every prompt by default.** Unless the user explicitly requests discussion, research only, analysis only, or no changes, treat their prompts, screenshots, bug reports, corrections, and feedback as instructions to implement the applicable work in this repository. Do not respond with only a plan, diagnosis, recommendation, handoff, or an offer to implement it later. Inspect the current source, make the relevant changes, commit and push them, and verify the result. Preserve functionality the user has approved. A question about the work does not cancel an outstanding implementation request.
+2. **Follow each build through to completion.** After pushing a change that triggers GitHub Actions, identify the workflow for the exact commit and monitor it until it reaches a terminal state. Do not end the task merely because a commit was pushed, a build started, compilation passed, or packaging is in progress. Verify all required tests, Windows and Android exports, and in-game update publication, where applicable.
+3. **Correct failed builds and repeat verification.** If a build fails, inspect the actual failed job and logs, resolve the underlying problem, push the correction, and follow the replacement build to completion. Repeat as necessary. Do not weaken meaningful regression tests to force a pass, and do not publish a known defective candidate simply to produce a successful build. If a genuine tool/access/time limitation prevents completion, explicitly state what was done, what remains, and the exact blocker; never claim completion that was not verified.
+4. **Validate the requested behavior, not merely compilation.** Where feasible, inspect actual rendered results and relevant regression tests before reporting a visual or behavioral fix. Distinguish a successful build from a verified fix. Keep progress updates concise and continue the implementation rather than treating a textual status update as completion.
+
+These standing instructions supersede older workflow notes or handoff language that suggests stopping after analysis or leaving a requested implementation for a later conversation.
 
 ## 1. Workflow and user preferences
 
