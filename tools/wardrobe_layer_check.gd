@@ -1,6 +1,9 @@
 extends RefCounted
 ## Offline verification only. Not called by the game loop.
 const CELL := 0.045
+# The actual welded seam may differ by sub-millimetre mesh compression.
+# No other intersection is exempt from the triangle crossing test.
+const SEAM_EPS := 0.00065
 var last_outer_hits: Dictionary = {}
 var last_inner_hits: Dictionary = {}
 
@@ -19,17 +22,78 @@ func triangle_bounds(a: Vector3,b: Vector3,c: Vector3) -> AABB:
 func cell(p: Vector3) -> Vector3i:
     return Vector3i(floori(p.x/CELL),floori(p.y/CELL),floori(p.z/CELL))
 
-func crosses(a: Vector3,b: Vector3,c: Vector3,d: Vector3,e: Vector3,f: Vector3) -> bool:
+func vertex_key(p: Vector3) -> String:
+    return "%d,%d,%d" % [roundi(p.x*100000.0),roundi(p.y*100000.0),roundi(p.z*100000.0)]
+
+# Find the actual open boundary, welding duplicate UV vertices by rest
+# position. Restrict to the measured original hoodie hem heights.
+func hem_edges(node: MeshInstance3D, posed: PackedVector3Array) -> Array:
+    var rest := node.mesh.get_faces()
+    if rest.size() != posed.size():
+        return []
+    var counts: Dictionary = {}
+    var segments: Dictionary = {}
+    for i in range(0,rest.size(),3):
+        for edge in [[i,i+1],[i+1,i+2],[i+2,i]]:
+            var a: int = edge[0]
+            var b: int = edge[1]
+            var p := rest[a]
+            var q := rest[b]
+            var keys := [vertex_key(p),vertex_key(q)]
+            keys.sort()
+            if keys[0] == keys[1]:
+                continue
+            var key: String = keys[0]+"|"+keys[1]
+            counts[key] = int(counts.get(key,0))+1
+            if minf(p.y,q.y) >= .76 and maxf(p.y,q.y) <= .82 and maxf(absf(p.x),absf(q.x)) < .28 and maxf(absf(p.z),absf(q.z)) < .30:
+                segments[key] = [posed[a],posed[b]]
+    var result: Array = []
+    for key in segments:
+        if counts[key] == 1:
+            result.append(segments[key])
+    return result
+
+func distance_to_edges(point: Vector3, edges: Array) -> float:
+    var best := INF
+    for edge in edges:
+        var a: Vector3 = edge[0]
+        var b: Vector3 = edge[1]
+        var axis := b-a
+        var t := clampf((point-a).dot(axis)/maxf(axis.length_squared(),0.0000000001),0.0,1.0)
+        best = minf(best,point.distance_squared_to(a+axis*t))
+    return sqrt(best)
+
+func seam_gap(a: Array,b: Array) -> float:
+    if a.is_empty() or b.is_empty():
+        return INF
+    var gap := 0.0
+    for edge in a:
+        var p: Vector3 = edge[0]
+        var q: Vector3 = edge[1]
+        for sample in [p,p.lerp(q,.5),q]:
+            gap = maxf(gap,distance_to_edges(sample,b))
+    return gap
+
+func segment_crosses(a: Vector3,b: Vector3,c: Vector3,d: Vector3,e: Vector3,allowed_seam: Array) -> bool:
+    var hit: Variant = Geometry3D.segment_intersects_triangle(a,b,c,d,e)
+    if hit == null:
+        return false
+    var point: Vector3 = hit
+    # A joined boundary is contact, not penetration. Only the exact
+    # verified common edge is allowed; every other hit still fails.
+    return allowed_seam.is_empty() or distance_to_edges(point,allowed_seam)>SEAM_EPS
+
+func crosses(a: Vector3,b: Vector3,c: Vector3,d: Vector3,e: Vector3,f: Vector3,allowed_seam: Array = []) -> bool:
     # Both sets of edges, including the reverse direction for back faces.
     for edge in [[a,b],[b,c],[c,a]]:
-        if Geometry3D.segment_intersects_triangle(edge[0],edge[1],d,e,f) != null or Geometry3D.segment_intersects_triangle(edge[1],edge[0],d,e,f) != null:
+        if segment_crosses(edge[0],edge[1],d,e,f,allowed_seam) or segment_crosses(edge[1],edge[0],d,e,f,allowed_seam):
             return true
     for edge in [[d,e],[e,f],[f,d]]:
-        if Geometry3D.segment_intersects_triangle(edge[0],edge[1],a,b,c) != null or Geometry3D.segment_intersects_triangle(edge[1],edge[0],a,b,c) != null:
+        if segment_crosses(edge[0],edge[1],a,b,c,allowed_seam) or segment_crosses(edge[1],edge[0],a,b,c,allowed_seam):
             return true
     return false
 
-func count_crossings(outer: PackedVector3Array,inner: PackedVector3Array) -> int:
+func count_crossings(outer: PackedVector3Array,inner: PackedVector3Array,allowed_seam: Array = []) -> int:
     last_outer_hits.clear()
     last_inner_hits.clear()
     if outer.size()<3 or inner.size()<3:
@@ -64,7 +128,7 @@ func count_crossings(outer: PackedVector3Array,inner: PackedVector3Array) -> int
         for i in candidates:
             if not box.intersects(boxes[int(i/3)]):
                 continue
-            if crosses(outer[i],outer[i+1],outer[i+2],inner[j],inner[j+1],inner[j+2]):
+            if crosses(outer[i],outer[i+1],outer[i+2],inner[j],inner[j+1],inner[j+2],allowed_seam):
                 count += 1
                 last_outer_hits[i] = true
                 last_inner_hits[j] = true
@@ -76,7 +140,19 @@ func count_crossings(outer: PackedVector3Array,inner: PackedVector3Array) -> int
     return count
 
 func check(hoodie: MeshInstance3D,skirt: MeshInstance3D) -> int:
-    var count := count_crossings(faces(hoodie),faces(skirt))
+    var outer := faces(hoodie)
+    var inner := faces(skirt)
+    var allowed_seam: Array = []
+    if str(hoodie.name).to_lower().begins_with("wardrobeopenhoodie"):
+        var hood_edges := hem_edges(hoodie,outer)
+        var skirt_edges := hem_edges(skirt,inner)
+        var gap := maxf(seam_gap(hood_edges,skirt_edges),seam_gap(skirt_edges,hood_edges))
+        print("WARDROBE_JOIN_GAP ",gap," hoodie_edges=",hood_edges.size()," skirt_edges=",skirt_edges.size())
+        if hood_edges.size() != 28 or skirt_edges.size() < 96 or gap > SEAM_EPS:
+            push_error("Joined wardrobe seam is not continuous")
+            return -1
+        allowed_seam = hood_edges
+    var count := count_crossings(outer,inner,allowed_seam)
     if count > 0:
         var skirt_bind := skirt.mesh.get_faces()
         var skirt_low := Vector3(INF,INF,INF)

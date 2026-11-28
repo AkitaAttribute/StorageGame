@@ -547,7 +547,10 @@ def add_wardrobe(doc, raw_bin, cache):
                 for angle in angles:
                     dx,dz=math.cos(angle),math.sin(angle)
                     seam_y,seam_radius,rim_j,rim_w=seam(angle)
-                    levels=(seam_y+.012,seam_y-.002,seam_y-.012,
+                    # The top edge is physically joined to the exact
+                    # hoodie perimeter. It is not a second overlapping
+                    # garment surface above the opening.
+                    levels=(seam_y,seam_y-.006,seam_y-.012,
                             (seam_y-.012+rows[1])*.5,rows[1],
                             rows[1]+(target_bottom-rows[1])*.25,
                             rows[1]+(target_bottom-rows[1])*.50,
@@ -560,7 +563,7 @@ def add_wardrobe(doc, raw_bin, cache):
                     if a==0:aj,aw=rim_j,rim_w
                     mix=(smooth(.015,seam_y-rows[1],seam_y-y) if a==0 else
                          max(0.,min(1.,(rows[a]-y)/(rows[a]-rows[b]))))
-                    inner=seam_radius-.008-.008*smooth(seam_y,seam_y+.012,y)
+                    inner=seam_radius-.008*smooth(0.,.014,seam_y-y)
                     r0=inner if a==0 else ring_radii[a][s0]*(1.-f)+ring_radii[a][s1]*f
                     r1=ring_radii[b][s0]*(1.-f)+ring_radii[b][s1]*f
                     # Shallow outward-only pleat relief: never cut into
@@ -571,7 +574,7 @@ def add_wardrobe(doc, raw_bin, cache):
                     new_pos.append((hips[0]+dx*radius,y,hips[2]+dz*radius))
                     js,ws=blend_weights([(aj,aw,1.-mix),(bj,bw,mix)])
                     new_j.append(js);new_w.append(ws)
-                    source_t=max(0.,min(1.,(seam_y+.012-y)/(seam_y+.012-target_bottom)))
+                    source_t=max(0.,min(1.,(seam_y-y)/(seam_y-target_bottom)))
                     _,uv=sample_source(angle,skirt_waist+(old_bottom-skirt_waist)*source_t)
                     new_uv.append(uv)
             # Adjacent rings share vertices; the wrap uses the exact
