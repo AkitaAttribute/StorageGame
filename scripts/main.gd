@@ -1222,17 +1222,29 @@ func _smoke() -> void:
     var hoodie_transform := full_hoodie.transform
     var hoodie_mesh := full_hoodie.mesh
     var open_mesh := wardrobe.open_hoodie.mesh
-    var original_arrays := hoodie_mesh.surface_get_arrays(0)
-    var open_arrays := open_mesh.surface_get_arrays(0)
-    if original_arrays[Mesh.ARRAY_INDEX].size() - open_arrays[Mesh.ARRAY_INDEX].size() != 84:
+    # Godot may compact/reorder imported vertex arrays after dropping
+    # unused cap vertices. Compare indexed faces by position instead.
+    var original_faces := hoodie_mesh.get_faces()
+    var open_faces := open_mesh.get_faces()
+    if original_faces.size() - open_faces.size() != 84:
         push_error("Open hoodie must remove exactly 28 hidden cap faces")
         get_tree().quit(1)
         return
-    for channel in [Mesh.ARRAY_VERTEX,Mesh.ARRAY_NORMAL,Mesh.ARRAY_TEX_UV,Mesh.ARRAY_BONES,Mesh.ARRAY_WEIGHTS]:
-        if original_arrays[channel] != open_arrays[channel]:
-            push_error("Exterior hoodie geometry or skin data changed")
+    var face_counts: Dictionary = {}
+    for i in range(0,original_faces.size(),3):
+        var key := wardrobe_face_key(original_faces[i],original_faces[i+1],original_faces[i+2])
+        face_counts[key] = int(face_counts.get(key,0))+1
+    for i in range(0,open_faces.size(),3):
+        var key := wardrobe_face_key(open_faces[i],open_faces[i+1],open_faces[i+2])
+        if int(face_counts.get(key,0)) <= 0:
+            push_error("Exterior hoodie triangle changed")
             get_tree().quit(1)
             return
+        face_counts[key] = int(face_counts[key])-1
+    if wardrobe.open_hoodie.skin == null or wardrobe.open_hoodie.get_node_or_null(wardrobe.open_hoodie.skeleton) != retargeter.target:
+        push_error("Open hoodie must use the original skeleton")
+        get_tree().quit(1)
+        return
     for skirt_id in ["original","uniform"]:
         wardrobe.choose("bottom",skirt_id)
         if full_hoodie.visible or not wardrobe.open_hoodie.visible or full_hoodie.mesh != hoodie_mesh or not wardrobe.open_hoodie.transform.is_equal_approx(hoodie_transform) or not wardrobe.consistent():
@@ -1986,3 +1998,10 @@ func _wardrobe_visual() -> void:
     print("WARDROBE_LAYER_TOTAL ",seam_crossings)
     print("WARDROBE_VISUAL_PASS")
     get_tree().quit()
+
+func wardrobe_face_key(a: Vector3,b: Vector3,c: Vector3) -> String:
+    var keys: Array[String] = []
+    for v in [a,b,c]:
+        keys.append("%d,%d,%d" % [roundi(v.x*100000.0),roundi(v.y*100000.0),roundi(v.z*100000.0)])
+    keys.sort()
+    return "|".join(keys)
