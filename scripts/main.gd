@@ -1162,7 +1162,7 @@ func _smoke() -> void:
             push_error("Original skirt was not physically disabled for trousers")
             get_tree().quit(1)
             return
-    for part in [wardrobe.hoodie_skirt,wardrobe.hoodie_body,wardrobe.both_body]:
+    for part in [wardrobe.layered_skirts["original"],wardrobe.layered_skirts["uniform"],wardrobe.hoodie_body,wardrobe.both_body]:
         var piece := part as MeshInstance3D
         if piece.skin == null or piece.get_node_or_null(piece.skeleton) != retargeter.target:
             push_error("Outfit-specific geometry does not share skeleton")
@@ -1216,6 +1216,20 @@ func _smoke() -> void:
                     return
     wardrobe.restore({})
     secondary_collision.set_outfit("original","original")
+    wardrobe.choose("top","hoodie")
+    wardrobe.choose("bottom","trousers")
+    var full_hoodie: MeshInstance3D = wardrobe.variants["tophoodie"]
+    var hoodie_transform := full_hoodie.transform
+    var hoodie_mesh := full_hoodie.mesh
+    for skirt_id in ["original","uniform"]:
+        wardrobe.choose("bottom",skirt_id)
+        if not full_hoodie.visible or full_hoodie.mesh != hoodie_mesh or not full_hoodie.transform.is_equal_approx(hoodie_transform) or not wardrobe.consistent():
+            push_error("Hoodie changed when selecting inner skirt")
+            get_tree().quit(1)
+            return
+    wardrobe.restore({})
+    secondary_collision.set_outfit("original","original")
+    print("WARDROBE_OUTER_HOODIE_PASS")
     print("WARDROBE_FIT_SMOKE_PASS")
     # Verify directions classify distinctly and authored clips actually
     # animate the target's thigh. No rendering-dependent assertions.

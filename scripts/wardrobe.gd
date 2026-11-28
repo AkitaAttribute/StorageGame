@@ -11,7 +11,7 @@ var originals: Dictionary = {"top": [], "bottom": [], "neck": [], "skin": []}
 var trouser_body: MeshInstance3D
 var hoodie_body: MeshInstance3D
 var both_body: MeshInstance3D
-var hoodie_skirt: MeshInstance3D
+var layered_skirts: Dictionary = {}
 var hidden_material: ShaderMaterial
 var ready := false
 
@@ -29,8 +29,9 @@ func setup(avatar: Node3D) -> void:
             if mat == null:
                 continue
             var name := mat.resource_name.to_lower()
-            if name.contains("wardrobetophoodieskirt"):
-                hoodie_skirt = mesh_node
+            if name.contains("wardrobelayeredskirt"):
+                var skirt_id := "original" if name.contains("original") else "uniform"
+                layered_skirts[skirt_id] = mesh_node
                 mesh_node.hide()
                 continue
             if name.contains("wardrobebodyhoodieskin"):
@@ -65,7 +66,7 @@ func setup(avatar: Node3D) -> void:
                 slot = "skin"
             if not slot.is_empty():
                 originals[slot].append({"node":mesh_node,"index":i})
-    ready = variants.size()==4 and is_instance_valid(hoodie_skirt) and is_instance_valid(hoodie_body) and is_instance_valid(both_body) and is_instance_valid(trouser_body) and not originals["skin"].is_empty() and not originals["top"].is_empty() and not originals["bottom"].is_empty()
+    ready = variants.size()==4 and layered_skirts.size()==2 and is_instance_valid(hoodie_body) and is_instance_valid(both_body) and is_instance_valid(trouser_body) and not originals["skin"].is_empty() and not originals["top"].is_empty() and not originals["bottom"].is_empty()
     print("WARDROBE_READY ",ready," variants=",variants.keys()," originals=",originals.keys())
     apply()
 
@@ -109,9 +110,9 @@ func apply() -> void:
     var hood: bool = selected["top"] == "hoodie"
     for key in variants:
         var node: MeshInstance3D = variants[key]
-        node.visible = (key == "top"+str(selected["top"]) or key == "bottom"+str(selected["bottom"])) and (key != "tophoodie" or pants)
+        node.visible = (key == "top"+str(selected["top"]) or key == "bottom"+str(selected["bottom"])) and (key != "bottomuniform" or not hood)
     show_original("top",selected["top"]=="original")
-    show_original("bottom",selected["bottom"]=="original")
+    show_original("bottom",selected["bottom"]=="original" and not hood)
     show_original("neck",selected["top"]!="hoodie")
     show_original("skin",not pants and not hood)
     if is_instance_valid(trouser_body):
@@ -120,24 +121,30 @@ func apply() -> void:
         hoodie_body.visible = hood and not pants
     if is_instance_valid(both_body):
         both_body.visible = hood and pants
-    if is_instance_valid(hoodie_skirt):
-        hoodie_skirt.visible = hood and not pants
+    for key in layered_skirts:
+        var skirt: MeshInstance3D = layered_skirts[key]
+        skirt.visible = hood and not pants and selected["bottom"] == key
 
 func consistent() -> bool:
     var pants: bool = selected["bottom"] == "trousers"
     var hood: bool = selected["top"] == "hoodie"
-    if not ready or trouser_body.visible != (pants and not hood) or hoodie_body.visible != (hood and not pants) or both_body.visible != (hood and pants) or hoodie_skirt.visible != (hood and not pants):
+    if not ready or trouser_body.visible != (pants and not hood) or hoodie_body.visible != (hood and not pants) or both_body.visible != (hood and pants):
         return false
+    for key in layered_skirts:
+        var skirt: MeshInstance3D = layered_skirts[key]
+        var expected: bool = hood and not pants and selected["bottom"] == key
+        if skirt.visible != expected:
+            return false
     for entry in originals["skin"]:
         if original_visible(entry) != (not pants and not hood):
             return false
     for key in variants:
         var node: MeshInstance3D = variants[key]
-        var expected: bool = (key == "top"+str(selected["top"]) or key == "bottom"+str(selected["bottom"])) and (key != "tophoodie" or pants)
+        var expected: bool = (key == "top"+str(selected["top"]) or key == "bottom"+str(selected["bottom"])) and (key != "bottomuniform" or not hood)
         if node.visible != expected:
             return false
     for slot in ["top","bottom"]:
         for entry in originals[slot]:
-            if original_visible(entry) != (selected[slot]=="original"):
+            if original_visible(entry) != (selected[slot]=="original" and (slot != "bottom" or not hood)):
                 return false
     return true

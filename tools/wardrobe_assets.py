@@ -337,64 +337,134 @@ def add_wardrobe(doc, raw_bin, cache):
             "material":material(d,srcbuf,p["material"],name),"mode":4}
         add_mesh(name,q)
         if category=="Tops":
-            # A continuous, monotonic mapping for the entire lower torso.
-            # The skirt cut ends just below its waistband; the trousers
-            # version retains the longer, original donor silhouette.
-            low=min(v[1] for v in out_pos if abs(v[0]-hips[0])<.24)
-            high=max(1.22,hoodie_hem+.18)
-            ratio=(high-hoodie_hem)/(high-low)
-            if not 0.25<ratio<=1.0:
-                raise RuntimeError("Unexpected hoodie skirt hem mapping")
-            def mapped_y(y):
-                if y>=high:return y
-                t=max(0.,(y-low)/(high-low))
-                # Cubic Hermite with positive derivative; no foldback.
-                m0=min(.2,ratio)
-                m1=min(1.,3.*ratio-m0)
-                return ((2*t**3-3*t*t+1)*hoodie_hem+(t**3-2*t*t+t)*(high-low)*m0
-                        +(-2*t**3+3*t*t)*high+(t**3-t*t)*(high-low)*m1)
-            prev=mapped_y(low)
-            for i in range(1,101):
-                value=mapped_y(low+(high-low)*i/100.)
-                if value<=prev:raise RuntimeError("Nonmonotonic hoodie hem fit")
-                prev=value
-            skirt_hoodie=[]
-            for x,y,z in out_pos:
-                lateral=1.-smooth(.23,.34,abs(x-hips[0]))
-                skirt_hoodie.append((x,y+(mapped_y(y)-y)*lateral,z))
-            # Uniformly fit the whole hem ring to the widest overlapping
-            # skirt section, not individual vertices (which caused spikes).
-            required=1.
-            count=0
-            for x,y,z in skirt_hoodie:
+            # The full hoodie is the outer layer for every bottom.
+            # Fit the hidden part of each skirt to its actual torso sections,
+            # excluding sleeves. Never change the hoodie geometry or weights.
+            torso_joint={target_joint[target_human[k]] for k in ("hips","spine","chest","upperChest","neck") if k in target_human}
+            torso_weight=[sum(w for j,w in zip(js,ws) if j in torso_joint)
+                          for js,ws in zip(hoodie_joints,hoodie_weights)]
+            torso_tri=[]
+            for k in range(0,len(indexes),3):
+                ids=[remap[v] for v in indexes[k:k+3]]
+                if sum(torso_weight[i] for i in ids)/3. >= .52:
+                    torso_tri.append(tuple(hoodie_positions[i] for i in ids))
+            hood_low=min(v[1] for tri in torso_tri for v in tri)
+            def inner_radius(y,dx,dz):
+                direction=(dx,dz)
+                hits=[]
+                for tri in torso_tri:
+                    if not min(v[1] for v in tri)<=y<=max(v[1] for v in tri):continue
+                    cut=[]
+                    for v,u in zip(tri,tri[1:]+tri[:1]):
+                        if (v[1]<=y<u[1]) or (u[1]<=y<v[1]):
+                            t=(y-v[1])/(u[1]-v[1])
+                            cut.append((v[0]+t*(u[0]-v[0])-hips[0],v[2]+t*(u[2]-v[2])-hips[2]))
+                    if len(cut)!=2:continue
+                    v,u=cut
+                    edge=(u[0]-v[0],u[1]-v[1])
+                    den=cross2(direction,edge)
+                    if abs(den)<1e-9:continue
+                    radius=cross2(v,edge)/den
+                    t=cross2(v,direction)/den
+                    if 0<=t<=1 and .035<radius<.27:hits.append(radius)
+                return min(hits) if hits else None
+            sectors=48
+            step=.0125
+            levels=[hood_low+i*step for i in range(int((skirt_waist+.04-hood_low)/step)+2)]
+            angles=[2*math.pi*i/sectors for i in range(sectors)]
+            grid=[[inner_radius(y,math.cos(t),math.sin(t)) for t in angles] for y in levels]
+            profiles=[]
+            hems=[]
+            for j in range(sectors):
+                valid=[(levels[i],row[j]) for i,row in enumerate(grid) if row[j] is not None]
+                if not valid:raise RuntimeError("Missing hoodie torso section")
+                profiles.append(valid)
+                hems.append(valid[0][0])
+            def section_limit(y,angle):
+                u=angle/(2*math.pi)*sectors
+                j=int(math.floor(u))%sectors
+                k=(j+1)%sectors
+                f=u-math.floor(u)
+                def radius_at(j):
+                    return min(profiles[j],key=lambda x:abs(x[0]-y))[1]
+                return (1-f)*radius_at(j)+f*radius_at(k),(1-f)*hems[j]+f*hems[k]
+            skirt_source=garment(doc,base,"Bottoms")
+            sa=skirt_source["attributes"]
+            sp=read(doc,buf,sa["POSITION"])
+            sn=read(doc,buf,sa["NORMAL"])
+            sj=read(doc,buf,sa["JOINTS_0"])
+            sw=read(doc,buf,sa["WEIGHTS_0"])
+            su=read(doc,buf,sa["TEXCOORD_0"])
+            si=[v[0] for v in read(doc,buf,skirt_source["indices"])]
+            chosen=sorted(set(si))
+            ix={v:i for i,v in enumerate(chosen)}
+            old_bottom=min(sp[i][1] for i in chosen)
+            target_bottom=min(old_bottom,min(hems)-.085)
+            extension=old_bottom-target_bottom
+            new_pos=[];new_j=[];new_w=[]
+            overlap_count=0;worst_gap=1.
+            for v in chosen:
+                x,y,z=sp[v]
+                y-=extension*(1.-smooth(old_bottom,skirt_waist,y))
                 dx,dz=x-hips[0],z-hips[2]
-                rad=math.hypot(dx,dz)
-                if y>skirt_waist+.012 or y<hoodie_hem-.005 or rad<.035 or rad>.26:continue
-                outer=section_radius(skirt_tri,y,dx/rad,dz/rad)
-                if outer>0:
-                    required=max(required,(outer+.018)/rad)
-                    count+=1
-            if count<8 or required>1.65:
-                raise RuntimeError("Unexpected skirt hoodie hem envelope")
-            ring_scale=max(1.06,required)
-            for i,(x,y,z) in enumerate(skirt_hoodie):
-                band=(1.-smooth(skirt_waist+.012,high,y))*(1.-smooth(.23,.34,abs(x-hips[0])))
-                factor=1.+(ring_scale-1.)*band
-                skirt_hoodie[i]=(hips[0]+(x-hips[0])*factor,y,hips[2]+(z-hips[2])*factor)
-                # Uniform pelvis weighting across the complete overlap band,
-                # taper gradually above it; no disjoint vertex selection.
-                pin_waist(i,(1.-smooth(skirt_waist+.012,high,y))*(1.-smooth(.23,.34,abs(x-hips[0])))*.90)
-            short=copy.deepcopy(q)
-            short["attributes"]["POSITION"]=accessor(skirt_hoodie,"VEC3",5126,34962)
-            short["attributes"]["NORMAL"]=accessor(fitted_normals(skirt_hoodie),"VEC3",5126,34962)
-            short["attributes"]["JOINTS_0"]=accessor(out_joints,"VEC4",5123,34962)
-            short["attributes"]["WEIGHTS_0"]=accessor(out_weights,"VEC4",5126,34962)
-            mat=copy.deepcopy(doc["materials"][q["material"]])
-            mat["name"]="WardrobeTopHoodieSkirt"
-            short["material"]=len(doc["materials"])
-            doc["materials"].append(mat)
-            add_mesh("WardrobeTopHoodieSkirt",short)
-            print("WARDROBE_MONOTONIC_HEM",low,hoodie_hem,high,"ring_scale",ring_scale,"sections",count)
+                radius=math.hypot(dx,dz)
+                fit,hem=section_limit(y,math.atan2(dz,dx)%(2*math.pi))
+                # Hidden fabric stays inside; exposed lower pleats retain
+                # their shape and original skirt-chain weights.
+                contact=smooth(hem-.075,hem-.025,y)
+                target=min(radius,max(.025,fit-.025))
+                rad=radius+(target-radius)*contact
+                if radius>1e-8:
+                    x,z=hips[0]+dx/radius*rad,hips[2]+dz/radius*rad
+                new_pos.append((x,y,z))
+                pin=smooth(hem-.085,hem+.025,y)*.92
+                combined={}
+                for joint,weight in zip(sj[v],sw[v]):
+                    if weight>1e-6:combined[joint]=combined.get(joint,0.)+weight*(1.-pin)
+                combined[hip_joint]=combined.get(hip_joint,0.)+pin
+                pairs=sorted(combined.items(),key=lambda x:-x[1])[:4]
+                total=sum(weight for _,weight in pairs)
+                new_j.append(tuple([joint for joint,_ in pairs]+[0]*(4-len(pairs))))
+                new_w.append(tuple([weight/total for _,weight in pairs]+[0.]*(4-len(pairs))))
+                if y>=hem+.005:
+                    overlap_count+=1
+                    worst_gap=min(worst_gap,fit-rad)
+            if overlap_count<20 or worst_gap<.015:
+                raise RuntimeError("Insufficient inner skirt clearance")
+            sums=[[0.,0.,0.] for _ in chosen]
+            for k in range(0,len(si),3):
+                ids=[ix[v] for v in si[k:k+3]]
+                v,u,t=[new_pos[i] for i in ids]
+                ab=[u[j]-v[j] for j in range(3)]
+                ac=[t[j]-v[j] for j in range(3)]
+                normal=(ab[1]*ac[2]-ab[2]*ac[1],ab[2]*ac[0]-ab[0]*ac[2],ab[0]*ac[1]-ab[1]*ac[0])
+                for i in ids:
+                    sign=1. if sum(a*b for a,b in zip(sn[chosen[i]],normal))>=0 else -1.
+                    for j in range(3):sums[i][j]+=sign*normal[j]
+            new_normals=[]
+            for i,normal in enumerate(sums):
+                length=math.sqrt(sum(v*v for v in normal))
+                new_normals.append(tuple(v/length for v in normal) if length>1e-9 else sn[chosen[i]])
+            layered={"attributes":{
+                "POSITION":accessor(new_pos,"VEC3",5126,34962),
+                "NORMAL":accessor(new_normals,"VEC3",5126,34962),
+                "TEXCOORD_0":accessor([su[i] for i in chosen],"VEC2",5126,34962),
+                "JOINTS_0":accessor(new_j,"VEC4",5123,34962),
+                "WEIGHTS_0":accessor(new_w,"VEC4",5126,34962)},
+                "indices":accessor([(ix[i],) for i in si],"SCALAR",5125,34963),
+                "mode":4}
+            for label,mi in [("Original",skirt_source["material"]),
+                             ("Uniform",next(i for i,v in enumerate(doc["materials"]) if v.get("name")=="WardrobeBottomUniform"))]:
+                variant=copy.deepcopy(layered)
+                mat=copy.deepcopy(doc["materials"][mi])
+                name_layer="WardrobeLayeredSkirt"+label
+                mat["name"]=name_layer
+                variant["material"]=len(doc["materials"])
+                doc["materials"].append(mat)
+                add_mesh(name_layer,variant)
+            print("WARDROBE_INNER_SKIRT", "hood_hem",min(hems),max(hems),
+                  "original_skirt_hem",old_bottom,"layered_hem",target_bottom,
+                  "overlap_vertices",overlap_count,"minimum_rest_clearance",worst_gap)
         print("WARDROBE_GEOMETRY",name,len(selected),"vertices",len(indexes)//3,"triangles",
               "bounds",q["attributes"]["POSITION"],doc["accessors"][q["attributes"]["POSITION"]]["min"],doc["accessors"][q["attributes"]["POSITION"]]["max"])
     # Physically separate original skirt and body skin from the multi-
@@ -420,7 +490,7 @@ def add_wardrobe(doc, raw_bin, cache):
     for mask,pants,hood in [("Trousers",True,False),("Hoodie",False,True),("Both",True,True)]:
         kept_primitives=[]
         removed=retained=0
-        hood_bottom=(min(v[1] for v in hoodie_positions if abs(v[0]-hips[0])<.24)+.035) if pants else hoodie_hem+.020
+        hood_bottom=min(v[1] for v in hoodie_positions if abs(v[0]-hips[0])<.24)+.035
         for prim in skin_prims:
             mat=doc["materials"][prim["material"]]
             attrs=prim["attributes"]
