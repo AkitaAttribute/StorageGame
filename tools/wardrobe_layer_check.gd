@@ -182,3 +182,30 @@ func check(hoodie: MeshInstance3D,skirt: MeshInstance3D) -> int:
                 limb_faces += 1
         print("WARDROBE_BODY_HIT_BIND ",low," ",high," outer_faces=",last_outer_hits.size()," arms=",limb_faces)
     return count
+
+# Test hands against torso fabric, not their own sleeve cuff. Select
+# anatomical regions in bind space and test the actual animated triangles.
+func hand_torso_crossings(body: MeshInstance3D,hood: MeshInstance3D,rig: Skeleton3D) -> int:
+    var hand_min := INF
+    for side in ["left","right"]:
+        var bone := rig.find_bone("VRM_"+side+"Hand")
+        if bone < 0:
+            return -1
+        hand_min = minf(hand_min,absf(rig.get_bone_global_rest(bone).origin.x)-.018)
+    var hands := PackedVector3Array()
+    var torso := PackedVector3Array()
+    var skin_rest := body.mesh.get_faces()
+    var skin_live := faces(body)
+    var hood_rest := hood.mesh.get_faces()
+    var hood_live := faces(hood)
+    if skin_rest.size()!=skin_live.size() or hood_rest.size()!=hood_live.size():
+        return -1
+    for i in range(0,skin_rest.size(),3):
+        var point := (skin_rest[i]+skin_rest[i+1]+skin_rest[i+2])/3.0
+        if absf(point.x)>=hand_min:
+            hands.append_array(PackedVector3Array([skin_live[i],skin_live[i+1],skin_live[i+2]]))
+    for i in range(0,hood_rest.size(),3):
+        var point := (hood_rest[i]+hood_rest[i+1]+hood_rest[i+2])/3.0
+        if absf(point.x)<.24 and point.y<1.22:
+            torso.append_array(PackedVector3Array([hood_live[i],hood_live[i+1],hood_live[i+2]]))
+    return count_crossings(torso,hands)

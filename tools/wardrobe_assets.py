@@ -662,20 +662,22 @@ def add_wardrobe(doc, raw_bin, cache):
                 if hood:
                     arm=sum(w for k in tri for j,w in zip(joints[k],weights[k]) if j in arm_joints)/3.
                     torso=hood_bottom<y<neck_y-.035 and abs(x-hips[0])<.24
-                    if not pants and abs(x-hips[0])<.24:
-                        # The open hood variant exposes only skin below
-                        # the actual hem. Remove hidden torso triangles
-                        # fully above its local rim, not exposed thighs.
-                        concealed=True
-                        for k in tri:
-                            vx,vy,vz=pos[k]
-                            sy,sr,_,_=seam(math.atan2(vz-hips[2],vx-hips[0]))
-                            if vy<sy+.002 or vy>=neck_y-.035 or math.hypot(vx-hips[0],vz-hips[2])>sr+.012:
-                                concealed=False
-                                break
-                        torso=torso or concealed
+                    if not pants:
+                        # The layered outfit has an open fabric hem. The
+                        # original continuous pelvis/lower torso must
+                        # remain beneath it, including all triangles
+                        # connecting the thighs to the hips. Never use
+                        # the hoodie opening itself as a body cut plane.
+                        preserve_y=max(hips[1]+.12,global_hem+.22)
+                        torso=torso and all(pos[k][1]>preserve_y for k in tri) and arm<.20
                     sleeve=arm>.60 and abs(x-hips[0])<hand_x-.025 and y>hood_bottom
+                    if not pants:
+                        # A sleeve may hide upper-arm skin, but never
+                        # remove wrist/hand triangles or lower torso.
+                        sleeve=sleeve and all(pos[k][1]>preserve_y for k in tri)
                     covered=covered or torso or sleeve
+                if mask=="Hoodie" and min(pos[k][1] for k in tri)<preserve_y and abs(x-hips[0])<.24 and covered:
+                    raise RuntimeError("Layered body mask cut into lower torso")
                 if covered:removed+=1
                 else:
                     kept.extend(tri)

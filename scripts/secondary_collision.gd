@@ -25,6 +25,8 @@ var hoodie_enabled := false
 var hoodie_sleeve_profiles: Dictionary = {}
 var hoodie_samples: Array[Dictionary] = []
 var hoodie_sample_bones: Dictionary = {}
+var layered_contact_samples: Array[Dictionary] = []
+var layered_contact_bones: Dictionary = {}
 var hoodie_arm_offset: Dictionary = {"left": 0.0, "right": 0.0}
 var hoodie_back_radius := 0.0
 var trouser_arm_offset: Dictionary = {"left": 0.0, "right": 0.0}
@@ -68,6 +70,7 @@ func setup(retargeter: RefCounted, root: Node3D, avatar: Node3D) -> void:
     measure_sleeves(avatar, true)
     cache_hoodie(avatar)
     cache_cloth_drivers(avatar)
+    cache_layered_contact(avatar)
     print("SECONDARY_COLLISION hair=", groups["HAIR"].size(), " skirt=", groups["SKIRT"].size(), " skirt_width=", skirt_half_width, " surface_samples=", skirt_samples.size())
 
 # Cache a spatially decimated set of actual skin-weighted fabric
@@ -298,14 +301,82 @@ func cache_hoodie(avatar: Node3D) -> void:
         hoodie_back_radius = clampf(back_depth-0.035+0.010,0.065,0.125)
     print("HOODIE_CONTACT samples=",hoodie_samples.size()," hood_radius=",hoodie_back_radius)
 
+# Use the actual open hoodie and layered skirt for this outfit. Include
+# cloth-ring influences and exclude sleeve influences; sample indexed
+# vertices only, including the new hem after animation.
+func cache_layered_contact(avatar: Node3D) -> void:
+    var allowed: Array[int] = []
+    for key in ["hips","spine","chest","upperChest","neck"]:
+        if rig.target_keys.has(key):
+            allowed.append(int(rig.target_keys[key]))
+    for row in cloth_rows:
+        for entry in row:
+            allowed.append(int(entry["bone"]))
+    var occupied: Dictionary = {}
+    var hip := common_rest(int(rig.target_keys["hips"]))
+    var neck := common_rest(int(rig.target_keys["neck"]))
+    for node in avatar.find_children("*","MeshInstance3D",true,false):
+        var mesh_node := node as MeshInstance3D
+        var label := str(mesh_node.name).to_lower()
+        if label not in ["wardrobeopenhoodie","wardrobelayeredskirtoriginal"] or mesh_node.mesh == null or mesh_node.skin == null:
+            continue
+        var skin := mesh_node.skin
+        var binds: Dictionary = {}
+        for i in range(skin.get_bind_count()):
+            var bind_name := str(skin.get_bind_name(i))
+            var bone := skeleton.find_bone(bind_name) if not bind_name.is_empty() else skin.get_bind_bone(i)
+            if bone >= 0:
+                binds[i] = bone
+        for surface in range(mesh_node.mesh.get_surface_count()):
+            var arrays := mesh_node.mesh.surface_get_arrays(surface)
+            var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+            var bones: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
+            var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
+            var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+            if vertices.is_empty() or bones.is_empty() or indices.is_empty():
+                continue
+            var stride := int(bones.size()/vertices.size())
+            for i in indices:
+                var local := skeleton.to_local(mesh_node.to_global(vertices[i]))
+                var point: Vector3 = rig.target_basis*local*float(rig.target_scale)
+                if point.y < hip.y-.35 or point.y > neck.y or absf(point.x-hip.x) < .045 or absf(point.x-hip.x) > .28:
+                    continue
+                var cell := Vector3i(roundi(point.x/.015),roundi(point.y/.015),roundi(point.z/.015))
+                if occupied.has(cell):
+                    continue
+                var ids: Array[int] = []
+                var amounts: Array[float] = []
+                var total := 0.0
+                var influence := 0.0
+                for j in range(stride):
+                    var bind := bones[i*stride+j]
+                    var weight := weights[i*stride+j]
+                    if weight <= .0001 or not binds.has(bind):
+                        continue
+                    var bone: int = binds[bind]
+                    ids.append(bone)
+                    amounts.append(weight)
+                    total += weight
+                    if allowed.has(bone):
+                        influence += weight
+                if total < .001 or influence/total < .8:
+                    continue
+                occupied[cell] = true
+                for bone in ids:
+                    layered_contact_bones[bone] = skeleton.get_bone_global_rest(bone).affine_inverse()
+                layered_contact_samples.append({"point":local,"ids":ids,"weights":amounts,"total":total})
+    print("LAYERED_ARM_CONTACT samples=",layered_contact_samples.size())
+
 func hoodie_surface() -> PackedVector3Array:
     var result := PackedVector3Array()
     var transforms: Dictionary = {}
     var to_visual := visual.global_transform.affine_inverse() * skeleton.global_transform
-    for bone in hoodie_sample_bones:
-        var inv: Transform3D = hoodie_sample_bones[bone]
+    var samples := layered_contact_samples if skirt_enabled else hoodie_samples
+    var sample_bones := layered_contact_bones if skirt_enabled else hoodie_sample_bones
+    for bone in sample_bones:
+        var inv: Transform3D = sample_bones[bone]
         transforms[bone] = to_visual * skeleton.get_bone_global_pose(bone) * inv
-    for sample in hoodie_samples:
+    for sample in samples:
         var p: Vector3 = sample["point"]
         var ids: Array = sample["ids"]
         var weights: Array = sample["weights"]
@@ -353,6 +424,15 @@ func solve_hoodie_arms(delta: float, gait: RefCounted, holding: bool, held_side:
         var overlap := surface_overlap(points,surface,sign_side)
         var budget := maxf(0.0,deg_to_rad(12.0)-float(arm_residual[side])-float(trouser_arm_offset[side]))
         var desired := clampf(overlap/0.42,0.0,minf(budget,deg_to_rad(8.0)))
+        if skirt_enabled:
+            # Match the already approved hoodie/trousers relaxed stance
+            # and use the live fabric to add only local clearance.
+            var upper: int = rig.target_keys[side+"UpperArm"]
+            var lower: int = rig.target_keys[side+"LowerArm"]
+            var axis: Vector3 = rig.target_basis*(skeleton.get_bone_global_pose(lower).origin-skeleton.get_bone_global_pose(upper).origin)
+            var angle := atan2(axis.x*sign_side,maxf(.001,-axis.y))
+            var floor_angle := deg_to_rad(19.0 if gait.arm_state=="idle" else 15.0)
+            desired = clampf(maxf(desired,maxf(0.0,floor_angle-angle)),0.0,minf(budget,deg_to_rad(8.0)))
         var offset := minf(budget,lerpf(float(hoodie_arm_offset[side]),desired,1.0-exp(-delta*12.0)))
         hoodie_arm_offset[side] = offset
         gait.abduct_chain(side,sign_side,offset)
@@ -693,6 +773,7 @@ func tick(delta: float, gait: RefCounted = null, holding: bool = false, held_sid
                 # layered one, and must not compress the new cloth into legs.
                 last_contact_overlap = 0.0
                 last_contact_compression = 0.0
+                arm_residual = {"left":0.0,"right":0.0}
             else:
                 solve_hand_skirt(delta, gait, holding, held_side)
             solve_trouser_arms(delta, gait, holding, held_side)
