@@ -33,6 +33,8 @@ var trouser_arm_offset: Dictionary = {"left": 0.0, "right": 0.0}
 # Only the layered skirt uses these translation-only cloth drivers.
 const CLOTH_SECTORS := 24
 var cloth_rows: Array = [[], [], []]
+var cloth_max_segment_strain := 1.0
+var cloth_max_lift := 0.0
 var cloth_skin_samples: Array[Dictionary] = []
 var cloth_skin_bones: Dictionary = {}
 
@@ -436,6 +438,34 @@ func solve_hoodie_arms(delta: float, gait: RefCounted, holding: bool, held_side:
         var offset := minf(budget,lerpf(float(hoodie_arm_offset[side]),desired,1.0-exp(-delta*12.0)))
         hoodie_arm_offset[side] = offset
         gait.abduct_chain(side,sign_side,offset)
+        if skirt_enabled:
+            # The shoulder budget protects the approved silhouette. Use
+            # the elbow for remaining clearance instead of an A-pose.
+            # Evaluate after the actual shoulder correction, with a
+            # wider local contact band for the palm surface.
+            var lower: int = rig.target_keys[side+"LowerArm"]
+            for iteration in range(3):
+                var fingers: Array[Vector3] = gait.hand_points(side)
+                var residual := layered_hand_overlap(fingers,surface,sign_side)
+                if residual <= .001:
+                    break
+                var correction := clampf(residual/.25,0.0,deg_to_rad(6.0))
+                var common: Basis = rig.target_basis
+                var pose := skeleton.get_bone_global_pose(lower).basis.orthonormalized()
+                var turn := common.inverse()*Basis(Vector3.BACK,sign_side*correction)*common
+                gait.set_global_rotation(lower,turn*pose,1.0)
+
+func layered_hand_overlap(points: Array[Vector3], surface: PackedVector3Array, side: float) -> float:
+    var pelvis := at("hips")
+    var overlap := 0.0
+    for hand in points:
+        for cloth in surface:
+            if (cloth.x-pelvis.x)*side <= 0.0:
+                continue
+            if absf(cloth.y-hand.y) > .037 or absf(cloth.z-hand.z) > .037:
+                continue
+            overlap = maxf(overlap,(cloth.x-hand.x)*side+.018)
+    return overlap
 
 # The hood is behind the neck, not a spherical obstruction that pushes
 # every strand sideways. Use a short, directional upper-back contact;
@@ -661,8 +691,12 @@ func solve_layered_cloth() -> void:
             var transform: Transform3D = transforms[ids[i]]
             position += (transform * rest_point)*float(weights[i])
         points.append(position-rest_hips.origin)
+    cloth_max_segment_strain = 1.0
+    cloth_max_lift = 0.0
+    var previous_points := PackedVector3Array()
     for row_index in range(cloth_rows.size()):
         var row: Array = cloth_rows[row_index]
+        var next_points := PackedVector3Array()
         var directions: Array[Vector2] = []
         var supports := PackedFloat32Array()
         var row_point: Vector3 = row[0]["point"]
@@ -697,10 +731,30 @@ func solve_layered_cloth() -> void:
             # Never shrink the hoodie rim. It only yields outward when
             # the measured thigh/pelvis envelope actually requires it.
             var offset := clampf(desired-base_radius,0.0 if row_index==0 else -.015,.24) if is_finite(desired) else 0.0
-            # No Y displacement and no leg rotation: the hem follows
-            # the moving leg silhouette without climbing up the thigh.
-            var displacement := Vector3(direction.x*offset,0.0,direction.y*offset)
+            var target := p+Vector3(direction.x*offset,0.0,direction.y*offset)
+            if row_index > 0:
+                # Hinge the lower fabric around the previous row instead
+                # of stretching it. Preserve the original material length
+                # along this strip, allowing local lifting when a thigh
+                # pushes it outward. The joined top row stays untouched.
+                var prior: Vector3 = cloth_rows[row_index-1][sector]["point"]
+                var anchor := previous_points[sector]
+                var length := p.distance_to(prior)
+                var delta_xz := Vector2(target.x-anchor.x,target.z-anchor.z)
+                var horizontal := delta_xz.length()
+                var limit := length*.96
+                if horizontal > limit:
+                    delta_xz *= limit/horizontal
+                    horizontal = limit
+                target.x = anchor.x+delta_xz.x
+                target.z = anchor.z+delta_xz.y
+                target.y = anchor.y-sqrt(maxf(0.0,length*length-horizontal*horizontal))
+                cloth_max_segment_strain = maxf(cloth_max_segment_strain,target.distance_to(anchor)/maxf(length,.0001))
+                cloth_max_lift = maxf(cloth_max_lift,target.y-p.y)
+            next_points.append(target)
+            var displacement := target-p
             skeleton.set_bone_pose_position(bone,skeleton.get_bone_rest(bone).origin+rest_hips.basis.inverse()*displacement)
+        previous_points = next_points
     skeleton.force_update_all_bone_transforms()
 
 func common_rest(bone: int) -> Vector3:

@@ -1931,6 +1931,8 @@ func _wardrobe_visual() -> void:
     var seam_crossings := 0
     var skirt_body_crossings := 0
     var hand_torso_crossings := 0
+    var max_cloth_strain := 1.0
+    var max_cloth_lift := 0.0
     for outfit in combinations:
         var top_id: String = outfit[0]
         var bottom_id: String = outfit[1]
@@ -1974,6 +1976,8 @@ func _wardrobe_visual() -> void:
                         get_tree().quit(1)
                         return
                     hand_torso_crossings += hand_crossings
+                    max_cloth_strain = maxf(max_cloth_strain,secondary_collision.cloth_max_segment_strain)
+                    max_cloth_lift = maxf(max_cloth_lift,secondary_collision.cloth_max_lift)
         for pose in ["idle","walk"]:
             var clip: StringName = idle if pose == "idle" else walk
             animator.play(clip)
@@ -2018,6 +2022,11 @@ func _wardrobe_visual() -> void:
     print("WARDROBE_LAYER_TOTAL ",seam_crossings)
     print("WARDROBE_SKIRT_BODY_TOTAL ",skirt_body_crossings)
     print("WARDROBE_HAND_TORSO_TOTAL ",hand_torso_crossings)
+    print("WARDROBE_CLOTH_STRAIN ",max_cloth_strain," lift=",max_cloth_lift)
+    if max_cloth_strain > 1.015:
+        push_error("Layered cloth material length changed")
+        get_tree().quit(1)
+        return
     if hand_torso_crossings != 0:
         push_error("Hand penetrates hoodie torso")
         get_tree().quit(1)

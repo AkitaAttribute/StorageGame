@@ -336,6 +336,51 @@ def add_wardrobe(doc, raw_bin, cache):
             "indices":accessor([(remap[i],) for i in indexes],"SCALAR",5125,34963),
             "material":material(d,srcbuf,p["material"],name),"mode":4}
         add_mesh(name,q)
+        if category=="Bottoms":
+            # An opaque fitted inner garment covers the lower torso even
+            # if the source VRM has intentional cutouts under its uniform.
+            # Reuse the trousers' fitted pelvis/crotch and skin weights,
+            # but clip the legs at the upper thigh, above the skirt hem.
+            liner_pos=[];liner_norm=[];liner_uv=[];liner_j=[];liner_w=[];liner_ids=[]
+            cutoff=.765
+            def liner_vertex(i):
+                return (out_pos[i],out_normals[i],uv[selected[i]],out_joints[i],out_weights[i])
+            def liner_cut(a,b):
+                t=(cutoff-a[0][1])/(b[0][1]-a[0][1])
+                v=[tuple(x+(y-x)*t for x,y in zip(a[k],b[k])) for k in range(3)]
+                combined={}
+                for endpoint,amount in ((a,1.-t),(b,t)):
+                    for j,w in zip(endpoint[3],endpoint[4]):
+                        combined[j]=combined.get(j,0.)+w*amount
+                pairs=sorted(combined.items(),key=lambda x:-x[1])[:4]
+                total=sum(w for j,w in pairs)
+                return (*v,tuple([j for j,w in pairs]+[0]*(4-len(pairs))),
+                        tuple([w/total for j,w in pairs]+[0.]*(4-len(pairs))))
+            for k in range(0,len(indexes),3):
+                poly=[liner_vertex(remap[i]) for i in indexes[k:k+3]]
+                clipped=[]
+                for a,b in zip(poly[-1:]+poly[:-1],poly):
+                    ai=a[0][1]>=cutoff;bi=b[0][1]>=cutoff
+                    if ai!=bi:clipped.append(liner_cut(a,b))
+                    if bi:clipped.append(b)
+                if len(clipped)<3:continue
+                start=len(liner_pos)
+                for v,n,tex,js,ws in clipped:
+                    liner_pos.append(v);liner_norm.append(n);liner_uv.append(tex);liner_j.append(js);liner_w.append(ws)
+                for j in range(1,len(clipped)-1):liner_ids.extend((start,start+j,start+j+1))
+            if len(liner_ids)<100:raise RuntimeError("Missing fitted inner coverage")
+            mat={"name":"WardrobeLayeredLiner","doubleSided":True,
+                 "pbrMetallicRoughness":{"baseColorFactor":[.065,.065,.080,1.],"metallicFactor":0.,"roughnessFactor":1.}}
+            mi=len(doc["materials"]);doc["materials"].append(mat)
+            add_mesh("WardrobeLayeredLiner",{"attributes":{
+                "POSITION":accessor(liner_pos,"VEC3",5126,34962),
+                "NORMAL":accessor(liner_norm,"VEC3",5126,34962),
+                "TEXCOORD_0":accessor(liner_uv,"VEC2",5126,34962),
+                "JOINTS_0":accessor(liner_j,"VEC4",5123,34962),
+                "WEIGHTS_0":accessor(liner_w,"VEC4",5126,34962)},
+                "indices":accessor([(i,) for i in liner_ids],"SCALAR",5125,34963),
+                "material":mi,"mode":4})
+            print("WARDROBE_LAYERED_LINER",len(liner_ids)//3,"faces")
         if category=="Tops":
             # The donor hoodie is closed by a 28-triangle fan at its hem.
             # This cap is invisible from the exterior, but a skirt cannot
