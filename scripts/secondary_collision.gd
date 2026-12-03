@@ -71,7 +71,6 @@ func setup(retargeter: RefCounted, root: Node3D, avatar: Node3D) -> void:
     measure_sleeves(avatar)
     measure_sleeves(avatar, true)
     cache_hoodie(avatar)
-    cache_cloth_drivers(avatar)
     cache_layered_contact(avatar)
     print("SECONDARY_COLLISION hair=", groups["HAIR"].size(), " skirt=", groups["SKIRT"].size(), " skirt_width=", skirt_half_width, " surface_samples=", skirt_samples.size())
 
@@ -818,18 +817,10 @@ func tick(delta: float, gait: RefCounted = null, holding: bool = false, held_sid
     for kind in ["SKIRT", "HAIR"]:
         if kind == "SKIRT" and not skirt_enabled:
             continue
-        if kind == "SKIRT" and hoodie_enabled:
-            solve_layered_cloth()
-            continue
         if kind == "HAIR" and gait != null:
-            if hoodie_enabled and skirt_enabled:
-                # The old hand solver samples the original skirt, not the
-                # layered one, and must not compress the new cloth into legs.
-                last_contact_overlap = 0.0
-                last_contact_compression = 0.0
-                arm_residual = {"left":0.0,"right":0.0}
-            else:
-                solve_hand_skirt(delta, gait, holding, held_side)
+            # Both skirt combinations use the exact authored mesh and
+            # its original leg and hand collision solver.
+            solve_hand_skirt(delta, gait, holding, held_side)
             solve_trouser_arms(delta, gait, holding, held_side)
             solve_hoodie_arms(delta, gait, holding, held_side)
         var volumes := colliders(str(kind))

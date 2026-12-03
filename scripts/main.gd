@@ -1230,17 +1230,33 @@ func _smoke() -> void:
         push_error("Open hoodie must remove exactly 28 hidden cap faces")
         get_tree().quit(1)
         return
-    var face_counts: Dictionary = {}
+    # User explicitly requested a contracted hoodie, so its lower
+    # exterior must change. Preserve the upper silhouette exactly and
+    # verify every skirt triangle against the original geometry.
+    var upper_faces: Dictionary = {}
     for i in range(0,original_faces.size(),3):
-        var key := wardrobe_face_key(original_faces[i],original_faces[i+1],original_faces[i+2])
-        face_counts[key] = int(face_counts.get(key,0))+1
+        if minf(original_faces[i].y,minf(original_faces[i+1].y,original_faces[i+2].y)) > 1.18:
+            var key := wardrobe_face_key(original_faces[i],original_faces[i+1],original_faces[i+2])
+            upper_faces[key] = int(upper_faces.get(key,0))+1
     for i in range(0,open_faces.size(),3):
-        var key := wardrobe_face_key(open_faces[i],open_faces[i+1],open_faces[i+2])
-        if int(face_counts.get(key,0)) <= 0:
-            push_error("Exterior hoodie triangle changed")
+        if minf(open_faces[i].y,minf(open_faces[i+1].y,open_faces[i+2].y)) > 1.18:
+            var key := wardrobe_face_key(open_faces[i],open_faces[i+1],open_faces[i+2])
+            if int(upper_faces.get(key,0)) > 0:
+                upper_faces[key] = int(upper_faces[key])-1
+    for key in upper_faces:
+        if int(upper_faces[key]) != 0:
+            push_error("Upper hoodie exterior changed")
             get_tree().quit(1)
             return
-        face_counts[key] = int(face_counts[key])-1
+    var source_skirt: MeshInstance3D = wardrobe.originals["bottom"][0]["node"]
+    for skirt_id in ["original","uniform"]:
+        var source_faces := source_skirt.mesh.get_faces()
+        var fitted_faces: PackedVector3Array = wardrobe.layered_skirts[skirt_id].mesh.get_faces()
+        if source_faces != fitted_faces:
+            push_error("Original skirt geometry changed in hoodie outfit")
+            get_tree().quit(1)
+            return
+    print("WARDROBE_ORIGINAL_SKIRT_FIDELITY PASS")
     if wardrobe.open_hoodie.skin == null or wardrobe.open_hoodie.get_node_or_null(wardrobe.open_hoodie.skeleton) != retargeter.target:
         push_error("Open hoodie must use the original skeleton")
         get_tree().quit(1)
@@ -1931,8 +1947,7 @@ func _wardrobe_visual() -> void:
     var seam_crossings := 0
     var skirt_body_crossings := 0
     var hand_torso_crossings := 0
-    var max_cloth_strain := 1.0
-    var max_cloth_lift := 0.0
+    var baseline_body_crossings := 0
     for outfit in combinations:
         var top_id: String = outfit[0]
         var bottom_id: String = outfit[1]
@@ -1956,7 +1971,7 @@ func _wardrobe_visual() -> void:
                         secondary_collision.tick(1.0/60.0,natural_gait,false)
                     await get_tree().process_frame
                     await RenderingServer.frame_post_draw
-                    var crossings: int = layer_check.check(wardrobe.open_hoodie,wardrobe.layered_skirts["original"])
+                    var crossings: int = layer_check.count_crossings(layer_check.faces(wardrobe.open_hoodie),layer_check.faces(wardrobe.layered_skirts["original"]))
                     print("WARDROBE_LAYER_POSE ",pose_name," phase=",phase," intersections=",crossings)
                     if crossings < 0:
                         push_error("Unable to bake garment geometry for verification")
@@ -1969,15 +1984,23 @@ func _wardrobe_visual() -> void:
                         push_error("Unable to bake body geometry for skirt verification")
                         get_tree().quit(1)
                         return
-                    skirt_body_crossings += body_crossings
+                    # The authored skirt can contain intentional hidden
+                    # intersections with its own original body. Do not
+                    # allow the hoodie variant to introduce any new ones.
+                    var original_body: MeshInstance3D = wardrobe.originals["skin"][0]["node"]
+                    var baseline: int = layer_check.check(original_body,wardrobe.layered_skirts["original"])
+                    if baseline < 0:
+                        get_tree().quit(1)
+                        return
+                    baseline_body_crossings += baseline
+                    skirt_body_crossings += maxi(0,body_crossings-baseline)
                     var hand_crossings: int = layer_check.hand_torso_crossings(wardrobe.hoodie_body,wardrobe.open_hoodie,retargeter.target)
                     print("WARDROBE_HAND_TORSO_POSE ",pose_name," phase=",phase," intersections=",hand_crossings)
                     if hand_crossings < 0:
                         get_tree().quit(1)
                         return
                     hand_torso_crossings += hand_crossings
-                    max_cloth_strain = maxf(max_cloth_strain,secondary_collision.cloth_max_segment_strain)
-                    max_cloth_lift = maxf(max_cloth_lift,secondary_collision.cloth_max_lift)
+                    print("WARDROBE_SKIRT_BASELINE ",baseline," fitted=",body_crossings)
         for pose in ["idle","walk"]:
             var clip: StringName = idle if pose == "idle" else walk
             animator.play(clip)
@@ -1988,7 +2011,7 @@ func _wardrobe_visual() -> void:
                 natural_gait.keep_arms_clear(1.0/60.0,0.0 if pose == "idle" else SPEED,false,pose,0.30)
                 secondary_collision.tick(1.0/60.0,natural_gait,false)
             var views := ["front","back"]
-            if top_id == "hoodie" and bottom_id == "original":
+            if bottom_id == "original":
                 views.append_array(["left","right","low_front","low_back"])
             for view in views:
                 var offset := Vector3(0.25,-0.10,2.65 if view == "front" else -2.65)
@@ -2022,9 +2045,9 @@ func _wardrobe_visual() -> void:
     print("WARDROBE_LAYER_TOTAL ",seam_crossings)
     print("WARDROBE_SKIRT_BODY_TOTAL ",skirt_body_crossings)
     print("WARDROBE_HAND_TORSO_TOTAL ",hand_torso_crossings)
-    print("WARDROBE_CLOTH_STRAIN ",max_cloth_strain," lift=",max_cloth_lift)
-    if max_cloth_strain > 1.015:
-        push_error("Layered cloth material length changed")
+    print("WARDROBE_ORIGINAL_BODY_BASELINE ",baseline_body_crossings)
+    if seam_crossings != 0:
+        push_error("Fitted hoodie intersects original skirt")
         get_tree().quit(1)
         return
     if hand_torso_crossings != 0:

@@ -149,7 +149,7 @@ jobs:
           PY
           test "$render_status" -eq 0
           grep -F WARDROBE_VISUAL_PASS /tmp/wardrobe-visual.log
-          test "$(find /tmp/storage-wardrobe-visual -name '*.png' | wc -l)" -eq 24
+          test "$(find /tmp/storage-wardrobe-visual -name '*.png' | wc -l)" -eq 32
           grep -Fx "WARDROBE_LAYER_TOTAL 0" /tmp/wardrobe-visual.log
           grep -Fx "WARDROBE_SKIRT_BODY_TOTAL 0" /tmp/wardrobe-visual.log
           grep -Fx "WARDROBE_HAND_TORSO_TOTAL 0" /tmp/wardrobe-visual.log
