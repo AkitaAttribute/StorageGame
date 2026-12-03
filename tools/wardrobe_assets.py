@@ -399,6 +399,31 @@ def add_wardrobe(doc, raw_bin, cache):
                 if not points:return section_radius(skirt_tri,min(y,skirt_waist-.002),ux,uz)
                 supports=[max(x*a+z*b for x,z in points)+.012 for a,b in dirs]
                 return min(h/(ux*a+uz*b) for h,(a,b) in zip(supports,dirs) if ux*a+uz*b>.10)
+            arm_axes={}
+            for side in ("left","right"):
+                arm_axes[side]=[target_rest[target_joint[target_human[side+k]]][12:15]
+                                for k in ("UpperArm","LowerArm","Hand")]
+            skin_points={v for tri in skin_tri for v in tri}
+            def arm_projection(v,a,b):
+                axis=tuple(b[k]-a[k] for k in range(3))
+                offset=tuple(v[k]-a[k] for k in range(3))
+                t=sum(x*y for x,y in zip(axis,offset))/max(1e-9,sum(x*x for x in axis))
+                center=tuple(a[k]+axis[k]*max(0.,min(1.,t)) for k in range(3))
+                return center,math.dist(v,center),t
+            # The loose male donor sleeve is wider than needed on this
+            # avatar. Reduce only excess fabric around the actual rest
+            # arm, preserving longitudinal length and skin clearance.
+            sleeve_sections={}
+            for side,(a,b,c) in arm_axes.items():
+                sections=[]
+                for start,end in ((a,b),(b,c)):
+                    samples=[]
+                    for v in skin_points:
+                        _,r,t=arm_projection(v,start,end)
+                        if -.10<=t<=1.10 and r<.070:samples.append((t,r))
+                    sections.append(samples)
+                sleeve_sections[side]=sections
+            narrowed=0
             fitted_pos=[];fitted_j=[];fitted_w=[]
             for i,(x,y,z) in enumerate(hoodie_positions):
                 dx,dz=x-hips[0],z-hips[2]
@@ -424,6 +449,19 @@ def add_wardrobe(doc, raw_bin, cache):
                         # skirt envelope at the transition to the waist.
                         nr=max(nr,outer+.010)
                     x,z=hips[0]+ux*nr,hips[2]+uz*nr
+                if arm>.55 and abs(dx)>.26:
+                    side=min(arm_axes,key=lambda k:abs(x-arm_axes[k][1][0]))
+                    a,b,c=arm_axes[side]
+                    v=(x,ny,z)
+                    candidates=[arm_projection(v,a,b),arm_projection(v,b,c)]
+                    seg=min(range(2),key=lambda k:candidates[k][1])
+                    center,r,t=candidates[seg]
+                    if r>.001 and -.05<t<1.10:
+                        envelope=max((rad for u,rad in sleeve_sections[side][seg] if abs(t-u)<.19),default=.023)
+                        new_r=min(r,max(r*.78,envelope+.009))
+                        if new_r<r-1e-5:
+                            x,ny,z=(center[k]+(v[k]-center[k])*new_r/r for k in range(3))
+                            narrowed+=1
                 fitted_pos.append((x,ny,z))
                 # The lower hem follows pelvis like the original high
                 # waistband, avoiding independent leg-driven stretching.
@@ -436,6 +474,8 @@ def add_wardrobe(doc, raw_bin, cache):
                 total=sum(w for j,w in pairs)
                 fitted_j.append(tuple([j for j,w in pairs]+[0]*(4-len(pairs))))
                 fitted_w.append(tuple([w/total for j,w in pairs]+[0.]*(4-len(pairs))))
+            if narrowed<30:raise RuntimeError("Fitted sleeve geometry not found")
+            print("WARDROBE_FITTED_SLEEVES",narrowed,"vertices, original arm lengths preserved")
             open_hoodie["attributes"]["POSITION"]=accessor(fitted_pos,"VEC3",5126,34962)
             open_hoodie["attributes"]["NORMAL"]=accessor(fitted_normals(fitted_pos),"VEC3",5126,34962)
             open_hoodie["attributes"]["JOINTS_0"]=accessor(fitted_j,"VEC4",5123,34962)

@@ -1235,11 +1235,11 @@ func _smoke() -> void:
     # verify every skirt triangle against the original geometry.
     var upper_faces: Dictionary = {}
     for i in range(0,original_faces.size(),3):
-        if minf(original_faces[i].y,minf(original_faces[i+1].y,original_faces[i+2].y)) > 1.18:
+        if minf(original_faces[i].y,minf(original_faces[i+1].y,original_faces[i+2].y)) > 1.18 and maxf(absf(original_faces[i].x),maxf(absf(original_faces[i+1].x),absf(original_faces[i+2].x)))<.24:
             var key := wardrobe_face_key(original_faces[i],original_faces[i+1],original_faces[i+2])
             upper_faces[key] = int(upper_faces.get(key,0))+1
     for i in range(0,open_faces.size(),3):
-        if minf(open_faces[i].y,minf(open_faces[i+1].y,open_faces[i+2].y)) > 1.18:
+        if minf(open_faces[i].y,minf(open_faces[i+1].y,open_faces[i+2].y)) > 1.18 and maxf(absf(open_faces[i].x),maxf(absf(open_faces[i+1].x),absf(open_faces[i+2].x)))<.24:
             var key := wardrobe_face_key(open_faces[i],open_faces[i+1],open_faces[i+2])
             if int(upper_faces.get(key,0)) > 0:
                 upper_faces[key] = int(upper_faces[key])-1
