@@ -1971,7 +1971,7 @@ func _wardrobe_visual() -> void:
                         secondary_collision.tick(1.0/60.0,natural_gait,false)
                     await get_tree().process_frame
                     await RenderingServer.frame_post_draw
-                    var crossings: int = layer_check.count_crossings(layer_check.faces(wardrobe.open_hoodie),layer_check.faces(wardrobe.layered_skirts["original"]))
+                    var crossings: int = layer_check.fitted_garment_crossings(wardrobe.open_hoodie,wardrobe.layered_skirts["original"])
                     print("WARDROBE_LAYER_POSE ",pose_name," phase=",phase," intersections=",crossings)
                     if crossings < 0:
                         push_error("Unable to bake garment geometry for verification")

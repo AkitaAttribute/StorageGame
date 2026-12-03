@@ -27,6 +27,8 @@ var hoodie_samples: Array[Dictionary] = []
 var hoodie_sample_bones: Dictionary = {}
 var layered_contact_samples: Array[Dictionary] = []
 var layered_contact_bones: Dictionary = {}
+var fitted_sleeve_samples: Dictionary = {"left":[],"right":[]}
+var fitted_sleeve_bones: Dictionary = {}
 var hoodie_arm_offset: Dictionary = {"left": 0.0, "right": 0.0}
 var hoodie_back_radius := 0.0
 var trouser_arm_offset: Dictionary = {"left": 0.0, "right": 0.0}
@@ -72,6 +74,7 @@ func setup(retargeter: RefCounted, root: Node3D, avatar: Node3D) -> void:
     measure_sleeves(avatar, true)
     cache_hoodie(avatar)
     cache_layered_contact(avatar)
+    cache_fitted_sleeves(avatar)
     print("SECONDARY_COLLISION hair=", groups["HAIR"].size(), " skirt=", groups["SKIRT"].size(), " skirt_width=", skirt_half_width, " surface_samples=", skirt_samples.size())
 
 # Cache a spatially decimated set of actual skin-weighted fabric
@@ -368,6 +371,98 @@ func cache_layered_contact(avatar: Node3D) -> void:
                 layered_contact_samples.append({"point":local,"ids":ids,"weights":amounts,"total":total})
     print("LAYERED_ARM_CONTACT samples=",layered_contact_samples.size())
 
+# Actual sleeve geometry, not joint centers: cache the weighted cuff
+# and forearm surface separately from the torso/skirt contact cache.
+func cache_fitted_sleeves(avatar: Node3D) -> void:
+    for node in avatar.find_children("*","MeshInstance3D",true,false):
+        var mesh_node := node as MeshInstance3D
+        if str(mesh_node.name).to_lower() != "wardrobeopenhoodie" or mesh_node.mesh == null or mesh_node.skin == null:
+            continue
+        var skin := mesh_node.skin
+        var binds: Dictionary = {}
+        for i in range(skin.get_bind_count()):
+            var bind_name := str(skin.get_bind_name(i))
+            var bone := skeleton.find_bone(bind_name) if not bind_name.is_empty() else skin.get_bind_bone(i)
+            if bone >= 0:
+                binds[i] = bone
+        var occupied: Dictionary = {}
+        for surface in range(mesh_node.mesh.get_surface_count()):
+            var arrays := mesh_node.mesh.surface_get_arrays(surface)
+            var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+            var bones: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
+            var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
+            var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+            if vertices.is_empty() or bones.is_empty() or indices.is_empty():
+                continue
+            var stride := int(bones.size()/vertices.size())
+            for i in indices:
+                var local := skeleton.to_local(mesh_node.to_global(vertices[i]))
+                var common: Vector3 = rig.target_basis*local*float(rig.target_scale)
+                var side := "left" if common.x*float(rig.target_basis.x.x) > 0.0 else "right"
+                # Determine side using actual anatomical upper arm axes.
+                var left: int = rig.target_keys["leftUpperArm"]
+                var right: int = rig.target_keys["rightUpperArm"]
+                side = "left" if absf(common.x-common_rest(left).x)<absf(common.x-common_rest(right).x) else "right"
+                var lower: int = rig.target_keys[side+"LowerArm"]
+                var hand: int = rig.target_keys[side+"Hand"]
+                var ids: Array[int] = []
+                var amounts: Array[float] = []
+                var influence := 0.0
+                var total := 0.0
+                for j in range(stride):
+                    var bind := bones[i*stride+j]
+                    var weight := weights[i*stride+j]
+                    if weight <= .0001 or not binds.has(bind):
+                        continue
+                    var bone: int = binds[bind]
+                    ids.append(bone)
+                    amounts.append(weight)
+                    total += weight
+                    if bone==lower or bone==hand:
+                        influence += weight
+                if total < .001 or influence/total < .45:
+                    continue
+                var cell := Vector3i(roundi(common.x/.012),roundi(common.y/.012),roundi(common.z/.012))
+                if occupied.has(cell):
+                    continue
+                occupied[cell] = true
+                for bone in ids:
+                    fitted_sleeve_bones[bone] = skeleton.get_bone_global_rest(bone).affine_inverse()
+                fitted_sleeve_samples[side].append({"point":local,"ids":ids,"weights":amounts,"total":total})
+    print("FITTED_SLEEVE_CACHE ",fitted_sleeve_samples["left"].size(),"/",fitted_sleeve_samples["right"].size())
+
+func fitted_sleeve_surface(side: String) -> PackedVector3Array:
+    var result := PackedVector3Array()
+    var transforms: Dictionary = {}
+    var to_visual := visual.global_transform.affine_inverse()*skeleton.global_transform
+    for bone in fitted_sleeve_bones:
+        var inverse_rest: Transform3D = fitted_sleeve_bones[bone]
+        transforms[bone] = to_visual*skeleton.get_bone_global_pose(bone)*inverse_rest
+    for sample in fitted_sleeve_samples[side]:
+        var position := Vector3.ZERO
+        var ids: Array = sample["ids"]
+        var weights: Array = sample["weights"]
+        var point: Vector3 = sample["point"]
+        for i in range(ids.size()):
+            var transform: Transform3D = transforms[ids[i]]
+            position += (transform*point)*float(weights[i])
+        result.append(position/float(sample["total"]))
+    return result
+
+func sleeve_skirt_overlap(sleeve: PackedVector3Array,skirt: PackedVector3Array,side: float) -> float:
+    var pelvis := at("hips")
+    var overlap := 0.0
+    for point in sleeve:
+        if point.y>pelvis.y+.18:
+            continue
+        for cloth in skirt:
+            if (cloth.x-pelvis.x)*side<=0.0:
+                continue
+            if absf(point.y-cloth.y)>.025 or absf(point.z-cloth.z)>.025:
+                continue
+            overlap = maxf(overlap,(cloth.x-point.x)*side+.008)
+    return overlap
+
 func hoodie_surface() -> PackedVector3Array:
     var result := PackedVector3Array()
     var transforms: Dictionary = {}
@@ -412,6 +507,7 @@ func solve_hoodie_arms(delta: float, gait: RefCounted, holding: bool, held_side:
     if not hoodie_enabled or hoodie_samples.is_empty():
         return
     var surface := hoodie_surface()
+    var skirt_points := skirt_surface() if skirt_enabled else PackedVector3Array()
     for side in ["left","right"]:
         if holding and (held_side == side or held_side == "both"):
             hoodie_arm_offset[side] = 0.0
@@ -445,7 +541,8 @@ func solve_hoodie_arms(delta: float, gait: RefCounted, holding: bool, held_side:
             var lower: int = rig.target_keys[side+"LowerArm"]
             for iteration in range(3):
                 var fingers: Array[Vector3] = gait.hand_points(side)
-                var residual := layered_hand_overlap(fingers,surface,sign_side)
+                var residual := maxf(layered_hand_overlap(fingers,surface,sign_side),
+                    sleeve_skirt_overlap(fitted_sleeve_surface(side),skirt_points,sign_side))
                 if residual <= .001:
                     break
                 var correction := clampf(residual/.25,0.0,deg_to_rad(6.0))

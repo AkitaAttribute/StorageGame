@@ -379,7 +379,7 @@ def add_wardrobe(doc, raw_bin, cache):
             # real skirt cross section, with a small outer-layer allowance.
             # Keep the original skirt faces, UVs, normals and weights.
             global_hem=min(hoodie_positions[i][1] for i in rim_vertices.values())
-            fitted_hem=shirt_hem+.018
+            fitted_hem=shirt_hem+.030
             pivot=max(skirt_waist+.095,fitted_hem+.20)
             arm_set={target_joint[target_human[side+k]] for side in ("left","right")
                      for k in ("UpperArm","LowerArm","Hand","Shoulder")}
@@ -387,6 +387,18 @@ def add_wardrobe(doc, raw_bin, cache):
                       if "_Body_" in doc["materials"][prim["material"]].get("name","")
                       and "_SKIN" in doc["materials"][prim["material"]].get("name","")
                       for tri in indexed_triangles(prim)]
+            # A ray through a pleat valley is not a safe outer garment
+            # envelope: an adjacent peak can penetrate the chord between
+            # hoodie vertices. Measure the convex support of the real
+            # upper skirt over a narrow vertical band instead.
+            dirs=[(math.cos(i*math.tau/48),math.sin(i*math.tau/48)) for i in range(48)]
+            def skirt_envelope(y,ux,uz):
+                if y>skirt_waist+.030:return 0.
+                points=[(v[0]-hips[0],v[2]-hips[2]) for v in skirt_pts
+                        if abs(v[1]-min(y,skirt_waist))<.046]
+                if not points:return section_radius(skirt_tri,min(y,skirt_waist-.002),ux,uz)
+                supports=[max(x*a+z*b for x,z in points)+.012 for a,b in dirs]
+                return min(h/(ux*a+uz*b) for h,(a,b) in zip(supports,dirs) if ux*a+uz*b>.10)
             fitted_pos=[];fitted_j=[];fitted_w=[]
             for i,(x,y,z) in enumerate(hoodie_positions):
                 dx,dz=x-hips[0],z-hips[2]
@@ -395,18 +407,22 @@ def add_wardrobe(doc, raw_bin, cache):
                 # vertex identity so all coincident hem vertices remain
                 # coincident. The sleeves and upper body are untouched.
                 arm=sum(w for j,w in zip(hoodie_joints[i],hoodie_weights[i]) if j in arm_set)
-                amount=(1.-smooth(global_hem+.045,pivot,y))*(1.-smooth(.15,.30,abs(dx)))
+                amount=(1.-smooth(global_hem+.045,pivot,y))*(1.-smooth(.23,.31,abs(dx)))
                 if arm>.45 or radius<1e-6:amount=0.
                 ny=y+(fitted_hem-global_hem)*amount
                 if amount>0:
                     ux,uz=dx/radius,dz/radius
-                    outer=section_radius(skirt_tri,min(ny,skirt_waist-.002),ux,uz) if ny<skirt_waist else 0.
+                    outer=skirt_envelope(ny,ux,uz)
                     skin=section_radius(skin_tri,ny,ux,uz)
                     uniform=section_radius(top_tri,max(ny,shirt_hem+.002),ux,uz)
                     # Outside the skirt and body, but no wider than the
                     # original uniform unless coverage actually needs it.
-                    target=max(outer+.017,skin+.014,uniform+.008,.045)
+                    target=max(outer+.010,skin+.014,uniform+.008,.045)
                     nr=radius+(target-radius)*amount
+                    if ny<skirt_waist+.018:
+                        # Never interpolate back inside the measured
+                        # skirt envelope at the transition to the waist.
+                        nr=max(nr,outer+.010)
                     x,z=hips[0]+ux*nr,hips[2]+uz*nr
                 fitted_pos.append((x,ny,z))
                 # The lower hem follows pelvis like the original high

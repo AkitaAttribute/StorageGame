@@ -185,6 +185,30 @@ func check(hoodie: MeshInstance3D,skirt: MeshInstance3D) -> int:
 
 # Test hands against torso fabric, not their own sleeve cuff. Select
 # anatomical regions in bind space and test the actual animated triangles.
+func fitted_garment_crossings(hood: MeshInstance3D,skirt: MeshInstance3D) -> int:
+    var outer := faces(hood)
+    var inner := faces(skirt)
+    var count := count_crossings(outer,inner)
+    if count>0:
+        var rest := hood.mesh.get_faces()
+        var low := Vector3(INF,INF,INF)
+        var high := Vector3(-INF,-INF,-INF)
+        var sleeves := 0
+        var torso := 0
+        for index in last_outer_hits:
+            var i: int = index
+            if i+2>=rest.size():
+                continue
+            var center := (rest[i]+rest[i+1]+rest[i+2])/3.0
+            low = low.min(center)
+            high = high.max(center)
+            if absf(center.x)>.25:
+                sleeves += 1
+            else:
+                torso += 1
+        print("WARDROBE_HOOD_HIT_BIND ",low," ",high," sleeve_faces=",sleeves," torso_faces=",torso)
+    return count
+
 func hand_torso_crossings(body: MeshInstance3D,hood: MeshInstance3D,rig: Skeleton3D) -> int:
     var hand_min := INF
     for side in ["left","right"]:
