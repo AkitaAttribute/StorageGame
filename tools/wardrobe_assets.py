@@ -480,6 +480,33 @@ def add_wardrobe(doc, raw_bin, cache):
             open_hoodie["attributes"]["NORMAL"]=accessor(fitted_normals(fitted_pos),"VEC3",5126,34962)
             open_hoodie["attributes"]["JOINTS_0"]=accessor(fitted_j,"VEC4",5123,34962)
             open_hoodie["attributes"]["WEIGHTS_0"]=accessor(fitted_w,"VEC4",5126,34962)
+            # The VRM omits hidden torso skin. Use the authored uniform's
+            # lower torso as an opaque inner shirt, not a new skirt or
+            # a dynamically stretched mesh. Its original weights follow
+            # the same waist as the original skirt in every animation.
+            lining=copy.deepcopy(garment(doc,base,"Tops"))
+            lining.pop("targets",None)
+            la=lining["attributes"]
+            lp=read(doc,buf,la["POSITION"])
+            lj=read(doc,buf,la["JOINTS_0"])
+            lw=read(doc,buf,la["WEIGHTS_0"])
+            li=[v[0] for v in read(doc,buf,lining["indices"])]
+            lining_ids=[]
+            for k in range(0,len(li),3):
+                tri=li[k:k+3]
+                if max(lp[i][1] for i in tri)>max(skirt_waist+.075,fitted_hem+.12):continue
+                if max(abs(lp[i][0]-hips[0]) for i in tri)>.23:continue
+                if any(sum(w for j,w in zip(lj[i],lw[i]) if j in arm_set)>.25 for i in tri):continue
+                lining_ids.extend(tri)
+            if len(lining_ids)<30:raise RuntimeError("Original torso lining not found")
+            lining["indices"]=accessor([(i,) for i in lining_ids],"SCALAR",5125,34963)
+            lm=copy.deepcopy(doc["materials"][lining["material"]])
+            lm["name"]="WardrobeWaistLining"
+            lm["doubleSided"]=True
+            lining["material"]=len(doc["materials"])
+            doc["materials"].append(lm)
+            add_mesh("WardrobeWaistLining",lining)
+            print("WARDROBE_WAIST_LINING",len(lining_ids)//3,"authored torso triangles")
             skirt_source=garment(doc,base,"Bottoms")
             for label,mi in [("Original",skirt_source["material"]),
                              ("Uniform",next(i for i,v in enumerate(doc["materials"]) if v.get("name")=="WardrobeBottomUniform"))]:

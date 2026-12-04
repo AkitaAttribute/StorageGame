@@ -32,6 +32,14 @@ var fitted_sleeve_bones: Dictionary = {}
 var fitted_skirt_samples: Array[Dictionary] = []
 var fitted_skirt_bones: Dictionary = {}
 var hoodie_arm_offset: Dictionary = {"left": 0.0, "right": 0.0}
+# Cache contact targets, not the actual animated arm pose. Expensive skin
+# sampling is limited to 15 Hz; the authored animation still runs every tick.
+const FITTED_CONTACT_PERIOD := 1.0 / 15.0
+var fitted_contact_clock := FITTED_CONTACT_PERIOD
+var fitted_shoulder_goal: Dictionary = {"left":0.0,"right":0.0}
+var fitted_elbow_goal: Dictionary = {"left":0.0,"right":0.0}
+var fitted_elbow_offset: Dictionary = {"left":0.0,"right":0.0}
+var fitted_previous_held := ""
 var hoodie_back_radius := 0.0
 var trouser_arm_offset: Dictionary = {"left": 0.0, "right": 0.0}
 # Only the layered skirt uses these translation-only cloth drivers.
@@ -43,8 +51,15 @@ var cloth_skin_samples: Array[Dictionary] = []
 var cloth_skin_bones: Dictionary = {}
 
 func set_outfit(top: String, bottom: String) -> void:
+    var was_fitted := hoodie_enabled and skirt_enabled
     hoodie_enabled = top == "hoodie"
     skirt_enabled = bottom != "trousers"
+    if was_fitted != (hoodie_enabled and skirt_enabled):
+        fitted_contact_clock = FITTED_CONTACT_PERIOD
+        fitted_shoulder_goal = {"left":0.0,"right":0.0}
+        fitted_elbow_goal = {"left":0.0,"right":0.0}
+        fitted_elbow_offset = {"left":0.0,"right":0.0}
+        hoodie_arm_offset = {"left":0.0,"right":0.0}
     if not skirt_enabled:
         skirt_compression = {"left": 0.0, "right": 0.0}
         arm_residual = {"left": 0.0, "right": 0.0}
@@ -582,8 +597,10 @@ func solve_trouser_arms(delta: float, gait: RefCounted, holding: bool, held_side
 func solve_hoodie_arms(delta: float, gait: RefCounted, holding: bool, held_side: String) -> void:
     if not hoodie_enabled or hoodie_samples.is_empty():
         return
+    if skirt_enabled:
+        solve_fitted_arms(delta,gait,holding,held_side)
+        return
     var surface := hoodie_surface()
-    var skirt_grid := fitted_skirt_grid() if skirt_enabled else {}
     for side in ["left","right"]:
         if holding and (held_side == side or held_side == "both"):
             hoodie_arm_offset[side] = 0.0
@@ -597,44 +614,82 @@ func solve_hoodie_arms(delta: float, gait: RefCounted, holding: bool, held_side:
         var overlap := surface_overlap(points,surface,sign_side)
         var budget := maxf(0.0,deg_to_rad(12.0)-float(arm_residual[side])-float(trouser_arm_offset[side]))
         var desired := clampf(overlap/0.42,0.0,minf(budget,deg_to_rad(8.0)))
-        if skirt_enabled:
-            # Match the already approved hoodie/trousers relaxed stance
-            # and use the live fabric to add only local clearance.
-            var upper: int = rig.target_keys[side+"UpperArm"]
-            var lower: int = rig.target_keys[side+"LowerArm"]
-            var axis: Vector3 = rig.target_basis*(skeleton.get_bone_global_pose(lower).origin-skeleton.get_bone_global_pose(upper).origin)
-            var angle := atan2(axis.x*sign_side,maxf(.001,-axis.y))
-            var floor_angle := deg_to_rad(19.0 if gait.arm_state=="idle" else 15.0)
-            desired = clampf(maxf(desired,maxf(0.0,floor_angle-angle)),0.0,minf(budget,deg_to_rad(8.0)))
         var offset := minf(budget,lerpf(float(hoodie_arm_offset[side]),desired,1.0-exp(-delta*12.0)))
         hoodie_arm_offset[side] = offset
         gait.abduct_chain(side,sign_side,offset)
-        if skirt_enabled:
-            # The shoulder budget protects the approved silhouette. Use
-            # the elbow for remaining clearance instead of an A-pose.
-            # Evaluate after the actual shoulder correction, with a
-            # wider local contact band for the palm surface.
+
+func turn_fitted_elbow(side: String, sign_side: float, correction: float, gait: RefCounted) -> void:
+    if correction <= 0.00001:
+        return
+    var lower: int = rig.target_keys[side+"LowerArm"]
+    var common: Basis = rig.target_basis
+    var pose := skeleton.get_bone_global_pose(lower).basis.orthonormalized()
+    var turn := common.inverse()*Basis(Vector3.BACK,sign_side*correction)*common
+    gait.set_global_rotation(lower,turn*pose,1.0)
+
+func solve_fitted_arms(delta: float, gait: RefCounted, holding: bool, held_side: String) -> void:
+    var held := held_side if holding else ""
+    fitted_contact_clock += delta
+    var refresh := fitted_contact_clock >= FITTED_CONTACT_PERIOD or held != fitted_previous_held
+    fitted_previous_held = held
+    var surface := PackedVector3Array()
+    var skirt_grid: Dictionary = {}
+    if refresh:
+        fitted_contact_clock = 0.0
+        surface = hoodie_surface()
+        skirt_grid = fitted_skirt_grid()
+    for side in ["left","right"]:
+        if holding and (held_side == side or held_side == "both"):
+            hoodie_arm_offset[side] = 0.0
+            fitted_shoulder_goal[side] = 0.0
+            fitted_elbow_goal[side] = 0.0
+            fitted_elbow_offset[side] = 0.0
+            continue
+        var sign_side: float = gait.arm_sides[side]
+        var budget := maxf(0.0,minf(deg_to_rad(8.0),deg_to_rad(12.0)-float(arm_residual[side])-float(trouser_arm_offset[side])))
+        if refresh:
+            var upper: int = rig.target_keys[side+"UpperArm"]
             var lower: int = rig.target_keys[side+"LowerArm"]
-            # Forearm rotation cannot move the elbow itself. Resolve
-            # actual sleeve contact with remaining shoulder travel first,
-            # then preserve the normal upper-arm pose as much as possible.
-            var sleeve_overlap := sleeve_skirt_overlap(fitted_sleeve_surface(side),skirt_grid,sign_side)
-            var shoulder_extra := minf(maxf(0.0,minf(budget,deg_to_rad(8.0))-offset),maxf(0.0,sleeve_overlap/.40))
-            gait.abduct_chain(side,sign_side,shoulder_extra)
-            hoodie_arm_offset[side] = offset+shoulder_extra
+            var hand: int = rig.target_keys[side+"Hand"]
+            var upper_pose := skeleton.get_bone_pose_rotation(upper)
+            var lower_pose := skeleton.get_bone_pose_rotation(lower)
+            var hand_pose := skeleton.get_bone_pose_rotation(hand)
+            var points: Array[Vector3] = gait.hand_points(side)
+            var elbow := at(side+"LowerArm")
+            points.append(elbow)
+            points.append(elbow.lerp(at(side+"Hand"),0.5))
+            var axis: Vector3 = rig.target_basis*(skeleton.get_bone_global_pose(lower).origin-skeleton.get_bone_global_pose(upper).origin)
+            var angle := atan2(axis.x*sign_side,maxf(.001,-axis.y))
+            var floor_angle := deg_to_rad(19.0 if gait.arm_state=="idle" else 15.0)
+            var shoulder := clampf(maxf(surface_overlap(points,surface,sign_side)/.42,floor_angle-angle),0.0,budget)
+            gait.abduct_chain(side,sign_side,shoulder)
+            var overlap := sleeve_skirt_overlap(fitted_sleeve_surface(side),skirt_grid,sign_side)
+            var extra := minf(budget-shoulder,maxf(0.0,overlap/.40))
+            gait.abduct_chain(side,sign_side,extra)
+            fitted_shoulder_goal[side] = shoulder+extra
             var elbow_total := 0.0
             for iteration in range(4):
                 var fingers: Array[Vector3] = gait.hand_points(side)
-                var residual := maxf(layered_hand_overlap(fingers,surface,sign_side),
-                    sleeve_skirt_overlap(fitted_sleeve_surface(side),skirt_grid,sign_side))
+                var residual := maxf(layered_hand_overlap(fingers,surface,sign_side),sleeve_skirt_overlap(fitted_sleeve_surface(side),skirt_grid,sign_side))
                 if residual <= .001:
                     break
                 var correction := clampf(residual/.25,0.0,minf(deg_to_rad(6.0),deg_to_rad(24.0)-elbow_total))
                 elbow_total += correction
-                var common: Basis = rig.target_basis
-                var pose := skeleton.get_bone_global_pose(lower).basis.orthonormalized()
-                var turn := common.inverse()*Basis(Vector3.BACK,sign_side*correction)*common
-                gait.set_global_rotation(lower,turn*pose,1.0)
+                turn_fitted_elbow(side,sign_side,correction,gait)
+            fitted_elbow_goal[side] = elbow_total
+            # Temporary contact search never becomes the rendered pose.
+            skeleton.set_bone_pose_rotation(upper,upper_pose)
+            skeleton.set_bone_pose_rotation(lower,lower_pose)
+            skeleton.set_bone_pose_rotation(hand,hand_pose)
+            skeleton.force_update_all_bone_transforms()
+        # Continuous bounded motion even when the sampled contact switches.
+        # No hard per-frame residual jump and no correction feedback loop.
+        var shoulder_offset := minf(budget,move_toward(float(hoodie_arm_offset[side]),float(fitted_shoulder_goal[side]),delta*deg_to_rad(120.0)))
+        var elbow_offset := move_toward(float(fitted_elbow_offset[side]),float(fitted_elbow_goal[side]),delta*deg_to_rad(180.0))
+        hoodie_arm_offset[side] = shoulder_offset
+        fitted_elbow_offset[side] = elbow_offset
+        gait.abduct_chain(side,sign_side,shoulder_offset)
+        turn_fitted_elbow(side,sign_side,elbow_offset,gait)
 
 func layered_hand_overlap(points: Array[Vector3], surface: PackedVector3Array, side: float) -> float:
     var pelvis := at("hips")
