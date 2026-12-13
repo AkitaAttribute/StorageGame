@@ -233,3 +233,73 @@ func hand_torso_crossings(body: MeshInstance3D,hood: MeshInstance3D,rig: Skeleto
         if absf(point.x)<.24 and point.y<1.22:
             torso.append_array(PackedVector3Array([hood_live[i],hood_live[i+1],hood_live[i+2]]))
     return count_crossings(torso,hands)
+
+# Validate the generated facing in its live skeletal pose.
+func waist_facing_coverage(hood: MeshInstance3D, facing: MeshInstance3D) -> bool:
+    var rest := facing.mesh.get_faces()
+    var live := faces(facing)
+    var hood_rest := hood.mesh.get_faces()
+    var hood_live := faces(hood)
+    if rest.size() != 252 or rest.size() != live.size() or hood_rest.size() != hood_live.size():
+        return false
+    var counts: Dictionary = {}
+    var edges: Dictionary = {}
+    for i in range(0,rest.size(),3):
+        for pair in [[i,i+1],[i+1,i+2],[i+2,i]]:
+            var a: int = pair[0]
+            var b: int = pair[1]
+            var keys := [vertex_key(rest[a]),vertex_key(rest[b])]
+            keys.sort()
+            if keys[0] == keys[1]:
+                return false
+            var edge_key: String = keys[0]+"|"+keys[1]
+            counts[edge_key] = int(counts.get(edge_key,0))+1
+            edges[edge_key] = [a,b]
+    var boundary: Array = []
+    var vertices: Dictionary = {}
+    for edge_key in counts:
+        if counts[edge_key] == 1:
+            var boundary_edge: Array = edges[edge_key]
+            boundary.append(boundary_edge)
+            for index in boundary_edge:
+                vertices[vertex_key(rest[index])] = index
+        elif counts[edge_key] != 2:
+            return false
+    if boundary.size() != 28 or vertices.size() != 28:
+        return false
+    var center := Vector3.ZERO
+    var max_gap := 0.0
+    for index in vertices.values():
+        center += live[index]
+        var best := INF
+        var gap := INF
+        for j in range(hood_rest.size()):
+            var distance := rest[index].distance_squared_to(hood_rest[j])
+            if distance < best:
+                best = distance
+                gap = live[index].distance_to(hood_live[j])
+            elif distance <= best+0.0000000001:
+                gap = minf(gap,live[index].distance_to(hood_live[j]))
+        if best > 0.000001 or gap > 0.0015:
+            print("WARDROBE_FACING_GAP_FAIL ",sqrt(best)," ",gap)
+            return false
+        max_gap = maxf(max_gap,gap)
+    center /= float(vertices.size())
+    var samples: Array[Vector3] = [center]
+    for segment in boundary:
+        var midpoint: Vector3 = (live[segment[0]]+live[segment[1]])*.5
+        samples.append(center.lerp(midpoint,.80))
+        samples.append(center.lerp(midpoint,.40))
+    for sample in samples:
+        var start := sample-Vector3.UP*.30
+        var finish := sample+Vector3.UP*.30
+        var blocked := false
+        for i in range(0,live.size(),3):
+            if Geometry3D.segment_intersects_triangle(start,finish,live[i],live[i+1],live[i+2]) != null or Geometry3D.segment_intersects_triangle(finish,start,live[i],live[i+1],live[i+2]) != null:
+                blocked = true
+                break
+        if not blocked:
+            print("WARDROBE_FACING_OPEN_RAY ",sample)
+            return false
+    print("WARDROBE_FACING_COVERAGE_PASS rays=",samples.size()," max_gap=",max_gap)
+    return true

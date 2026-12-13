@@ -1978,6 +1978,10 @@ func _wardrobe_visual() -> void:
                         get_tree().quit(1)
                         return
                     seam_crossings += crossings
+                    if not layer_check.waist_facing_coverage(wardrobe.open_hoodie,wardrobe.waist_facing):
+                        push_error("Waist facing is open or detached in an animated pose")
+                        get_tree().quit(1)
+                        return
                     var body_crossings: int = layer_check.check(wardrobe.hoodie_body,wardrobe.layered_skirts["original"])
                     print("WARDROBE_SKIRT_BODY_POSE ",pose_name," phase=",phase," intersections=",body_crossings)
                     if body_crossings < 0:

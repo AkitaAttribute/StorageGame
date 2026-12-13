@@ -505,7 +505,54 @@ def add_wardrobe(doc, raw_bin, cache):
             lm["doubleSided"]=True
             lining["material"]=len(doc["materials"])
             doc["materials"].append(lm)
+            # Add an opaque recessed hem return using the actual fitted
+            # perimeter and matching skin weights. The original skirt
+            # and all exterior garment geometry remain unchanged.
+            edge_vertices={}
+            for i in remaining:
+                if key(i) in rim_vertices:edge_vertices[key(i)]=i
+            if len(edge_vertices)!=28:raise RuntimeError("Hem perimeter missing")
+            ring=sorted(edge_vertices,key=lambda k:math.atan2(
+                fitted_pos[edge_vertices[k]][2]-hips[2],
+                fitted_pos[edge_vertices[k]][0]-hips[0]))
+            if {tuple(sorted((ring[i],ring[(i+1)%28]))) for i in range(28)}!=rim_edges:
+                raise RuntimeError("Hem perimeter connectivity mismatch")
+            ids=[edge_vertices[k] for k in ring]
+            outer=[fitted_pos[i] for i in ids]
+            cx,cy,cz=(sum(v[k] for v in outer)/28 for k in range(3))
+            inner=[(cx+(x-cx)*.68,y+.022,cz+(z-cz)*.68) for x,y,z in outer]
+            positions=outer+inner+[(cx,cy+.040,cz)]
+            joints=[fitted_j[i] for i in ids]+[(hip_joint,0,0,0)]*29
+            weights=[fitted_w[i] for i in ids]+[(1.,0.,0.,0.)]*29
+            texcoords=[uv[selected[i]] for i in ids]
+            cu=tuple(sum(v[k] for v in texcoords)/28 for k in range(2))
+            texcoords += [tuple(.68*v[k]+.32*cu[k] for k in range(2)) for v in texcoords]+[cu]
+            triangles=[]
+            for i in range(28):
+                n=(i+1)%28
+                triangles.extend((i,n,n+28,i,n+28,i+28,i+28,n+28,56))
+            edges=Counter(tuple(sorted((triangles[i+j],triangles[i+(j+1)%3])))
+                          for i in range(0,len(triangles),3) for j in range(3))
+            if {e for e,n in edges.items() if n==1}!={tuple(sorted((i,(i+1)%28))) for i in range(28)} or any(n not in (1,2) for n in edges.values()):
+                raise RuntimeError("Hem return topology is not a continuous disk")
+            fm=copy.deepcopy(hoodmat)
+            fm["name"]="WardrobeWaistFacing"
+            fm["alphaMode"]="OPAQUE"
+            fm.pop("alphaCutoff",None)
+            fm.pop("normalTexture",None)
+            fm["doubleSided"]=True
+            facing={"attributes":{
+                "POSITION":accessor(positions,"VEC3",5126,34962),
+                "NORMAL":accessor([(0.,-1.,0.)]*57,"VEC3",5126,34962),
+                "TEXCOORD_0":accessor(texcoords,"VEC2",5126,34962),
+                "JOINTS_0":accessor(joints,"VEC4",5123,34962),
+                "WEIGHTS_0":accessor(weights,"VEC4",5126,34962)},
+                "indices":accessor([(i,) for i in triangles],"SCALAR",5125,34963),
+                "material":len(doc["materials"]),"mode":4}
+            doc["materials"].append(fm)
             add_mesh("WardrobeWaistLining",lining)
+            add_mesh("WardrobeWaistFacing",facing)
+            print("WARDROBE_WAIST_FACING",len(triangles)//3,"triangles")
             print("WARDROBE_WAIST_LINING",len(lining_ids)//3,"authored torso triangles")
             skirt_source=garment(doc,base,"Bottoms")
             for label,mi in [("Original",skirt_source["material"]),
