@@ -828,7 +828,11 @@ func solve_hoodie_hem(delta: float, state: String) -> void:
         # Immediate contact response and quick elastic return. With no
         # contact the fitted reference silhouette is the resting shape.
         var goal := hoodie_hem_cached_goals[i]
-        var offset := maxf(goal,move_toward(hoodie_hem_offsets[i],goal,delta*.85))
+        # A cached contact target must not teleport fabric outward.
+        # Follow it with a bounded continuous displacement each tick.
+        # The reference fit should do most of the contact work; the
+        # animated drivers are residual correction, not the garment fit.
+        var offset := move_toward(hoodie_hem_offsets[i],goal,delta*.60)
         if not active:
             offset = 0.0
         hoodie_hem_offsets[i] = offset

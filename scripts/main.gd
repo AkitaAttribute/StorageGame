@@ -1202,6 +1202,8 @@ func _smoke() -> void:
                 var hem_time_total := 0
                 var hem_time_max := 0
                 var hem_peak_offset := 0.0
+                var hem_peak_step := 0.0
+                var previous_hem := PackedFloat32Array()
                 var last_step: Dictionary = {}
                 for frame in range(36):
                     animator.advance(animator.get_animation(clip).length/24.0)
@@ -1214,6 +1216,11 @@ func _smoke() -> void:
                         hem_time_total += hem_usec
                         hem_time_max = maxi(hem_time_max,hem_usec)
                         hem_peak_offset = maxf(hem_peak_offset,float(secondary_collision.hoodie_hem_peak_offset))
+                        var offsets: PackedFloat32Array = secondary_collision.hoodie_hem_offsets
+                        if frame>=12 and previous_hem.size()==offsets.size():
+                            for sector in range(offsets.size()):
+                                hem_peak_step=maxf(hem_peak_step,absf(offsets[sector]-previous_hem[sector]))
+                        previous_hem=offsets.duplicate()
                     if frame<12:continue
                     for side in ["left","right"]:
                         if fitted:
@@ -1239,7 +1246,11 @@ func _smoke() -> void:
                         max_angle = maxf(max_angle,angle)
                 if fitted:
                     var hem_mean := float(hem_time_total)/36.0
-                    print("WARDROBE_HEM_TIMING ",bottom_id," ",state_name," mean_us=",hem_mean," max_us=",hem_time_max," peak_offset_m=",hem_peak_offset)
+                    print("WARDROBE_HEM_TIMING ",bottom_id," ",state_name," mean_us=",hem_mean," max_us=",hem_time_max," peak_offset_m=",hem_peak_offset," peak_step_m=",hem_peak_step)
+                    if hem_peak_step>.0101:
+                        push_error("Hoodie hem jumps between animation frames")
+                        get_tree().quit(1)
+                        return
                     # Build 98 passed collision checks at ~9 ms every
                     # frame, but the user reported severe gameplay lag.
                     # Require a substantial reduction on the CI runner.
@@ -2047,7 +2058,7 @@ func _wardrobe_visual() -> void:
                         get_tree().quit(1)
                         return
                     seam_crossings += crossings
-                    if not layer_check.waist_facing_coverage(wardrobe.open_hoodie,wardrobe.waist_facing):
+                    if not layer_check.waist_facing_coverage(wardrobe.open_hoodie,wardrobe.waist_facing,wardrobe.variants["topuniform"],wardrobe.layered_skirts["original"]):
                         push_error("Waist facing is open or detached in an animated pose")
                         get_tree().quit(1)
                         return
