@@ -465,7 +465,16 @@ def add_wardrobe(doc, raw_bin, cache):
                     # lower hem quadrants during alternating strides.
                     # Provide local radial ease there, not a raised hem
                     # or a broad convex outline over the entire skirt.
-                    stride_ease=.024*smooth(.35,.75,-uz)*(1.-smooth(fitted_hem+.018,fitted_hem+.065,ny))
+                    hem_falloff=1.-smooth(fitted_hem+.018,fitted_hem+.065,ny)
+                    stride_ease=.024*smooth(.35,.75,-uz)*hem_falloff
+                    # The preceding allowance reduced 54 intersections to
+                    # five, in three triangles at x=.065-.111, z=-.169
+                    # to -.151 and y=.912-.914. Add a smoothly tapered
+                    # allowance in these diagonal quadrants (both sides
+                    # for alternating strides), rather than raising the
+                    # hem or increasing the entire waistband radius.
+                    diagonal_ease=.012*smooth(.16,.30,abs(ux))*(1.-smooth(.68,.85,abs(ux)))
+                    stride_ease+=diagonal_ease*smooth(.55,.78,-uz)*hem_falloff
                     skirt_clearance=outer+.010+stride_ease
                     target=max(skirt_clearance,skin+.014,uniform+.008,.045)
                     nr=radius+(target-radius)*amount
