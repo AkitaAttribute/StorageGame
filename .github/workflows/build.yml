@@ -130,6 +130,8 @@ jobs:
           set -euo pipefail
           timeout 45s godot --headless --path . -- --storage-smoke 2>&1 | tee /tmp/storage-smoke.log
           grep -F STORAGE_SMOKE_PASS /tmp/storage-smoke.log
+          grep -F 'NAVIGATION_ROUNDTRIP_PASS touch+emulated mouse' /tmp/storage-smoke.log
+          grep -F 'NAVIGATION_ROUNDTRIP_PASS keyboard+mouse' /tmp/storage-smoke.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Compile Error:|ERROR:' /tmp/storage-smoke.log; then exit 1; fi
 
       - name: Render wardrobe verification views
@@ -146,6 +148,8 @@ jobs:
           grep -F WARDROBE_VISUAL_PASS /tmp/wardrobe-visual.log
           test "$(grep -c '^WARDROBE_FACING_COVERAGE_PASS ' /tmp/wardrobe-visual.log)" -eq 24
           grep -F CHARACTER_CREATOR_RENDER_PASS /tmp/wardrobe-visual.log
+          grep -F 'NAVIGATION_ROUNDTRIP_PASS touch+emulated mouse' /tmp/wardrobe-visual.log
+          grep -F 'NAVIGATION_ROUNDTRIP_PASS keyboard+mouse' /tmp/wardrobe-visual.log
           test "$(find /tmp/storage-wardrobe-visual -name '*.png' | wc -l)" -eq 41
           grep -Fx "WARDROBE_LAYER_TOTAL 0" /tmp/wardrobe-visual.log
           grep -Fx "WARDROBE_SKIRT_BODY_TOTAL 0" /tmp/wardrobe-visual.log

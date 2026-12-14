@@ -55,6 +55,13 @@ var pause_panel: Control
 var pause_resume_button: Button
 var pause_customize_button: Button
 var pause_open := false
+# Navigation has one pointer owner and one idempotent state transition.
+var nav_pending := ""
+var nav_target := ""
+var nav_button: Button
+var nav_touch_index := -1
+var nav_mouse_down := false
+var nav_emulation_guard := false
 var preview_transform: Transform3D
 var preview_active := false
 var hidden_hud: Dictionary = {}
@@ -562,17 +569,18 @@ func create_hud() -> void:
     hud.add_child(use_button)
 
 func create_pause_ui() -> void:
-    if mobile:
-        pause_button=Button.new()
-        pause_button.text="☰"
-        pause_button.add_theme_font_size_override("font_size",32)
-        pause_button.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-        pause_button.offset_left=-82
-        pause_button.offset_right=-16
-        pause_button.offset_top=16
-        pause_button.offset_bottom=82
-        pause_button.pressed.connect(toggle_pause)
-        hud.add_child(pause_button)
+    pause_button=Button.new()
+    pause_button.text="☰"
+    pause_button.add_theme_font_size_override("font_size",32)
+    pause_button.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+    pause_button.offset_left=-82
+    pause_button.offset_right=-16
+    pause_button.offset_top=16
+    pause_button.offset_bottom=82
+    pause_button.mouse_filter=Control.MOUSE_FILTER_IGNORE
+    pause_button.focus_mode=Control.FOCUS_NONE
+    hud.add_child(pause_button)
+    pause_button.visible=mobile
     pause_panel=Control.new()
     pause_panel.process_mode=Node.PROCESS_MODE_ALWAYS
     pause_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -598,7 +606,8 @@ func create_pause_ui() -> void:
     pause_resume_button.text="Resume"
     pause_resume_button.custom_minimum_size=Vector2(320,60)
     pause_resume_button.process_mode=Node.PROCESS_MODE_ALWAYS
-    pause_resume_button.pressed.connect(toggle_pause)
+    pause_resume_button.mouse_filter=Control.MOUSE_FILTER_IGNORE
+    pause_resume_button.pressed.connect(request_navigation.bind("resume"))
     column.add_child(pause_resume_button)
     pause_customize_button=Button.new()
     pause_customize_button.text="Customize Character"
@@ -607,7 +616,8 @@ func create_pause_ui() -> void:
     pause_customize_button.disabled=wardrobe==null or not wardrobe.ready or secondary_collision==null
     if pause_customize_button.disabled:
         pause_customize_button.text="Character model unavailable"
-    pause_customize_button.pressed.connect(request_creator)
+    pause_customize_button.mouse_filter=Control.MOUSE_FILTER_IGNORE
+    pause_customize_button.pressed.connect(request_navigation.bind("customize"))
     column.add_child(pause_customize_button)
     pause_panel.hide()
 
@@ -619,20 +629,59 @@ func release_game_input() -> void:
         player.velocity=Vector3.ZERO
 
 func toggle_pause() -> void:
-    if preview_active:
-        close_creator()
+    request_navigation("back" if preview_active else ("resume" if pause_open else "pause"))
+
+func request_navigation(target: String) -> void:
+    if not nav_pending.is_empty():
         return
-    if not is_instance_valid(pause_panel):
+    if not navigation_allowed(target):
+        return
+    nav_pending=target
+    call_deferred("_apply_navigation",target)
+
+func navigation_allowed(target: String) -> bool:
+    match target:
+        "pause":
+            return is_instance_valid(pause_panel) and not pause_open and not preview_active
+        "resume":
+            return pause_open and not preview_active
+        "customize":
+            return pause_open and not preview_active and secondary_collision!=null and is_instance_valid(pause_customize_button) and not pause_customize_button.disabled
+        "back":
+            return preview_active and is_instance_valid(creator)
+    return false
+
+func _apply_navigation(target: String) -> void:
+    if nav_pending!=target:
+        return
+    nav_pending=""
+    if not navigation_allowed(target):
+        return
+    match target:
+        "pause":
+            set_pause_state(true)
+        "resume":
+            set_pause_state(false)
+        "customize":
+            open_creator()
+        "back":
+            close_creator()
+    print("NAVIGATION ",target," paused=",pause_open," preview=",preview_active)
+
+func set_pause_state(value: bool) -> void:
+    if pause_open==value or preview_active:
         return
     release_game_input()
-    pause_open=not pause_open
-    camera_mouse_paused=pause_open
-    if pause_open:
+    pause_open=value
+    camera_mouse_paused=value
+    if value:
         hidden_hud.clear()
         for child in hud.get_children():
             if child is Control and child!=pause_panel and child!=creator:
-                hidden_hud[child]=child.visible
+                hidden_hud[child]={"visible":child.visible,"process":child.process_mode}
                 child.hide()
+                child.process_mode=Node.PROCESS_MODE_DISABLED
+        release_game_input()
         pause_panel.show()
         get_tree().paused=true
     else:
@@ -640,17 +689,12 @@ func toggle_pause() -> void:
         get_tree().paused=false
         for child in hidden_hud:
             if is_instance_valid(child):
-                child.visible=hidden_hud[child]
+                child.process_mode=int(hidden_hud[child]["process"])
+                child.visible=bool(hidden_hud[child]["visible"])
         hidden_hud.clear()
+        release_game_input()
     if not mobile and DisplayServer.get_name()!="headless":
-        Input.mouse_mode=Input.MOUSE_MODE_VISIBLE if pause_open else Input.MOUSE_MODE_CAPTURED
-
-func request_creator() -> void:
-    if not pause_open or preview_active or secondary_collision==null:
-        return
-    # Defer the scene transition until pointer/GUI input dispatch completes.
-    # The same entry point is used by touch, mouse and keyboard activation.
-    call_deferred("open_creator")
+        Input.mouse_mode=Input.MOUSE_MODE_VISIBLE if value else Input.MOUSE_MODE_CAPTURED
 
 func open_creator() -> void:
     if not pause_open or preview_active or secondary_collision==null:
@@ -658,7 +702,7 @@ func open_creator() -> void:
     creator=CharacterCreator.new()
     creator.process_mode=Node.PROCESS_MODE_ALWAYS
     hud.add_child(creator)
-    creator.setup(character_parts,secondary_collision,wardrobe,choose_character_outfit,close_creator)
+    creator.setup(character_parts,secondary_collision,wardrobe,choose_character_outfit,request_navigation.bind("back"))
     preview_transform=visual.transform
     visual.reparent(creator.stage_root,false)
     visual.transform=Transform3D.IDENTITY
@@ -672,52 +716,168 @@ func hit_menu_button(button: Button, position: Vector2) -> bool:
     var local := button.get_global_transform_with_canvas().affine_inverse()*position
     return Rect2(Vector2.ZERO,button.size).has_point(local)
 
-func route_pause_pointer(event: InputEvent) -> bool:
-    if not pause_open or preview_active or not pause_panel.is_visible_in_tree():
-        return false
-    var point := Vector2.ZERO
-    if event is InputEventScreenTouch and event.pressed:
-        point=event.position
-    elif event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT:
-        point=event.position
+func navigation_button_at(point: Vector2) -> Button:
+    if preview_active:
+        if is_instance_valid(creator) and hit_menu_button(creator.back_button,point):
+            return creator.back_button
+        return null
+    if pause_open:
+        if hit_menu_button(pause_resume_button,point):
+            return pause_resume_button
+        if hit_menu_button(pause_customize_button,point):
+            return pause_customize_button
+        return null
+    if mobile and hit_menu_button(pause_button,point):
+        return pause_button
+    return null
+
+func capture_navigation(button: Button) -> void:
+    nav_button=button
+    if button==pause_button:
+        nav_target="pause"
+    elif button==pause_resume_button:
+        nav_target="resume"
+    elif button==pause_customize_button:
+        nav_target="customize"
     else:
+        nav_target="back"
+
+func release_navigation(point: Vector2, canceled: bool = false) -> void:
+    var target:=nav_target
+    var matched:=not canceled and hit_menu_button(nav_button,point)
+    nav_target=""
+    nav_button=null
+    if matched:
+        request_navigation(target)
+
+func route_navigation_pointer(event: InputEvent) -> bool:
+    # Godot emits both a real screen touch and emulated mouse events on
+    # Android. A captured navigation gesture owns the whole sequence.
+    # No native mouse button signal is connected to a pointer action.
+    if event is InputEventScreenTouch:
+        if event.pressed:
+            if nav_touch_index>=0:
+                return true
+            nav_emulation_guard=false
+            var button:=navigation_button_at(event.position)
+            if button==null:
+                return false
+            nav_emulation_guard=true
+            nav_touch_index=event.index
+            capture_navigation(button)
+            return true
+        if event.index==nav_touch_index:
+            nav_touch_index=-1
+            release_navigation(event.position,event.canceled)
+            return true
         return false
-    # Route the actual pointer coordinates while paused, rather than
-    # depending on platform touch-to-mouse emulation or GUI focus.
-    if hit_menu_button(pause_customize_button,point):
-        request_creator()
-        return true
-    if hit_menu_button(pause_resume_button,point):
-        call_deferred("toggle_pause")
+    if event is InputEventScreenDrag:
+        return event.index==nav_touch_index
+    if event is InputEventMouseButton:
+        if event.device==InputEvent.DEVICE_ID_EMULATION and (nav_emulation_guard or nav_touch_index>=0):
+            if not event.pressed:
+                nav_emulation_guard=false
+            return true
+        if event.button_index!=MOUSE_BUTTON_LEFT:
+            return false
+        if event.pressed:
+            if nav_mouse_down:
+                return true
+            var button:=navigation_button_at(event.position)
+            if button==null:
+                return false
+            nav_mouse_down=true
+            capture_navigation(button)
+            return true
+        if nav_mouse_down:
+            nav_mouse_down=false
+            release_navigation(event.position)
+            return true
+    if event is InputEventMouseMotion and (nav_mouse_down or (event.device==InputEvent.DEVICE_ID_EMULATION and nav_emulation_guard)):
         return true
     return false
 
-func test_customize_pointer(touch_event: bool) -> void:
-    var center := pause_customize_button.get_global_transform_with_canvas()* (pause_customize_button.size*.5)
+# Exercise the same viewport input dispatch used by the real buttons.
+# Mobile test includes emulated mouse down/up interleaved with touch.
+func test_navigation_pointer(button: Button,touch_event: bool) -> void:
+    var point:=button.get_global_transform_with_canvas()*(button.size*.5)
     if touch_event:
-        var down := InputEventScreenTouch.new()
-        down.position=center
+        var down:=InputEventScreenTouch.new()
+        down.position=point
         down.index=0
         down.pressed=true
         get_viewport().push_input(down,true)
-        var up := InputEventScreenTouch.new()
-        up.position=center
+    var mouse_down:=InputEventMouseButton.new()
+    mouse_down.position=point
+    mouse_down.global_position=point
+    mouse_down.button_index=MOUSE_BUTTON_LEFT
+    mouse_down.pressed=true
+    if touch_event:
+        mouse_down.device=InputEvent.DEVICE_ID_EMULATION
+    get_viewport().push_input(mouse_down,true)
+    await get_tree().process_frame
+    if touch_event:
+        var up:=InputEventScreenTouch.new()
+        up.position=point
         up.index=0
         up.pressed=false
         get_viewport().push_input(up,true)
+    var mouse_up:=InputEventMouseButton.new()
+    mouse_up.position=point
+    mouse_up.global_position=point
+    mouse_up.button_index=MOUSE_BUTTON_LEFT
+    mouse_up.pressed=false
+    if touch_event:
+        mouse_up.device=InputEvent.DEVICE_ID_EMULATION
+    get_viewport().push_input(mouse_up,true)
+    await get_tree().process_frame
+    await get_tree().process_frame
+
+func test_escape() -> void:
+    var event:=InputEventKey.new()
+    event.physical_keycode=KEY_ESCAPE
+    event.pressed=true
+    get_viewport().push_input(event,true)
+    await get_tree().process_frame
+    await get_tree().process_frame
+
+func test_full_navigation(touch_event: bool) -> bool:
+    var was_mobile:=mobile
+    mobile=touch_event
+    pause_button.visible=touch_event
+    await get_tree().process_frame
+    if touch_event:
+        await test_navigation_pointer(pause_button,true)
     else:
-        var down := InputEventMouseButton.new()
-        down.position=center
-        down.global_position=center
-        down.button_index=MOUSE_BUTTON_LEFT
-        down.pressed=true
-        get_viewport().push_input(down,true)
-        var up := InputEventMouseButton.new()
-        up.position=center
-        up.global_position=center
-        up.button_index=MOUSE_BUTTON_LEFT
-        up.pressed=false
-        get_viewport().push_input(up,true)
+        await test_escape()
+    if not pause_open or preview_active or not get_tree().paused or not pause_panel.is_visible_in_tree():
+        push_error("Navigation failed to pause")
+        return false
+    # Resume must work on the first click, even with touch + emulated mouse.
+    await test_navigation_pointer(pause_resume_button,touch_event)
+    if pause_open or preview_active or get_tree().paused or pause_panel.is_visible_in_tree():
+        push_error("Navigation failed first-click resume")
+        return false
+    if touch_event:
+        await test_navigation_pointer(pause_button,true)
+    else:
+        await test_escape()
+    await test_navigation_pointer(pause_customize_button,touch_event)
+    if not preview_active or not pause_open or not get_tree().paused or not is_instance_valid(creator) or not creator.is_visible_in_tree():
+        push_error("Navigation failed first-click customize")
+        return false
+    await test_navigation_pointer(creator.back_button,touch_event)
+    if preview_active or not pause_open or not get_tree().paused or not pause_panel.is_visible_in_tree():
+        push_error("Navigation failed first-click return from creator")
+        return false
+    await test_navigation_pointer(pause_resume_button,touch_event)
+    if pause_open or preview_active or get_tree().paused or pause_panel.is_visible_in_tree() or visual.get_parent()!=player:
+        push_error("Navigation failed resume after customization")
+        return false
+    mobile=was_mobile
+    pause_button.visible=was_mobile
+    print("NAVIGATION_ROUNDTRIP_PASS ", "touch+emulated mouse" if touch_event else "keyboard+mouse")
+    return true
 
 func close_creator() -> void:
     if not preview_active:
@@ -755,20 +915,17 @@ func orbit_camera(relative: Vector2) -> void:
 func _input(event: InputEvent) -> void:
     if not is_instance_valid(player):
         return
-    if not mobile and event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_ESCAPE:
+    if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_ESCAPE:
         toggle_pause()
         get_viewport().set_input_as_handled()
         return
+    if route_navigation_pointer(event):
+        get_viewport().set_input_as_handled()
+        return
     if pause_open:
-        if route_pause_pointer(event):
-            get_viewport().set_input_as_handled()
         return
     if mobile:
         if event is InputEventScreenTouch:
-            if event.pressed and is_instance_valid(pause_button) and pause_button.get_global_rect().has_point(event.position):
-                toggle_pause()
-                get_viewport().set_input_as_handled()
-                return
             if not event.pressed:
                 if event.index == camera_touch:
                     camera_touch = -1
@@ -1186,6 +1343,11 @@ func save_game() -> bool:
 func _notification(what: int) -> void:
     if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
         camera_touch = -1
+        nav_touch_index=-1
+        nav_mouse_down=false
+        nav_emulation_guard=false
+        nav_target=""
+        nav_button=null
         if not mobile and is_instance_valid(player):
             Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
     if what == NOTIFICATION_APPLICATION_FOCUS_IN and not mobile and is_instance_valid(player) and not camera_mouse_paused and DisplayServer.get_name() != "headless":
@@ -1240,13 +1402,12 @@ func _smoke() -> void:
     secondary_collision.set_outfit("original","original")
     secondary_collision.solve_hoodie_hem(1.0,"idle")
     print("WARDROBE_HEM_CREATOR_PASS")
-    # Exercise the real pointer entry path while the scene tree is paused.
-    toggle_pause()
-    await get_tree().process_frame
-    await get_tree().process_frame
-    test_customize_pointer(true)
-    await get_tree().process_frame
-    await get_tree().process_frame
+    # Test the complete first-click round trips before manipulating model data.
+    if not await test_full_navigation(true) or not await test_full_navigation(false):
+        get_tree().quit(1)
+        return
+    await test_escape()
+    await test_navigation_pointer(pause_customize_button,false)
     if not preview_active or visual.get_parent()!=creator.stage_root or visual.get_world_3d()==world.get_world_3d() or not get_tree().paused:
         push_error("Character creator is not isolated from gameplay")
         get_tree().quit(1)
@@ -1278,25 +1439,13 @@ func _smoke() -> void:
     character_parts.settings.clear()
     choose_character_outfit("top","original")
     choose_character_outfit("bottom","original")
-    close_creator()
-    toggle_pause()
-    if get_tree().paused or visual.get_parent()!=player or preview_active:
+    await test_navigation_pointer(creator.back_button,false)
+    await test_navigation_pointer(pause_resume_button,false)
+    if get_tree().paused or visual.get_parent()!=player or preview_active or pause_open:
         push_error("Character creator failed to return to gameplay")
         get_tree().quit(1)
         return
     print("CHARACTER_CREATOR_ISOLATION_PASS regions=",character_parts.regions.keys())
-    toggle_pause()
-    await get_tree().process_frame
-    await get_tree().process_frame
-    test_customize_pointer(false)
-    await get_tree().process_frame
-    await get_tree().process_frame
-    if not preview_active or not creator.is_visible_in_tree() or not creator.can_process():
-        push_error("Mouse activation failed while gameplay was paused")
-        get_tree().quit(1)
-        return
-    close_creator()
-    toggle_pause()
     print("CHARACTER_CREATOR_POINTER_PASS touch and mouse")
     # The visually preferred Build 40 hair solver uses exactly five
     # collision proxies and leaves a non-contacting point unchanged.
@@ -2209,14 +2358,12 @@ func _wardrobe_visual() -> void:
     if not avatar_ready or wardrobe == null or not wardrobe.ready:
         get_tree().quit(1)
         return
-    # Exercise the visible pause menu and customization transition on a
-    # real rendered viewport, not just a direct function call in headless CI.
-    toggle_pause()
-    await get_tree().process_frame
-    await get_tree().process_frame
-    test_customize_pointer(false)
-    await get_tree().process_frame
-    await get_tree().process_frame
+    # Verify the complete navigation round trip in the scaled rendered viewport.
+    if not await test_full_navigation(true) or not await test_full_navigation(false):
+        get_tree().quit(1)
+        return
+    await test_escape()
+    await test_navigation_pointer(pause_customize_button,false)
     await RenderingServer.frame_post_draw
     if not preview_active or not creator.is_visible_in_tree() or creator.stage.size.x<64 or creator.stage.size.y<64:
         push_error("Rendered customize button failed to open a visible viewport")
@@ -2241,8 +2388,12 @@ func _wardrobe_visual() -> void:
     DirAccess.make_dir_recursive_absolute("/tmp/storage-wardrobe-visual")
     get_viewport().get_texture().get_image().save_png("/tmp/storage-wardrobe-visual/character-creator.png")
     print("CHARACTER_CREATOR_RENDER_PASS pixels=",non_background)
-    close_creator()
-    toggle_pause()
+    await test_navigation_pointer(creator.back_button,false)
+    await test_navigation_pointer(pause_resume_button,false)
+    if pause_open or preview_active or get_tree().paused or visual.get_parent()!=player:
+        push_error("Rendered navigation failed to return to gameplay")
+        get_tree().quit(1)
+        return
     set_physics_process(false)
     set_process(false)
     hud.hide()

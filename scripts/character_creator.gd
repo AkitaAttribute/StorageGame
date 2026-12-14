@@ -38,6 +38,7 @@ var touch := -1
 var choose_outfit: Callable
 var ring_pending := ""
 var finish: Callable
+var back_button: Button
 
 func setup(p: Parts, collision: RefCounted, clothes: RefCounted, on_outfit: Callable, on_finish: Callable) -> void:
     parts=p
@@ -203,11 +204,12 @@ func setup(p: Parts, collision: RefCounted, clothes: RefCounted, on_outfit: Call
     export.custom_minimum_size.y=48
     export.pressed.connect(_export)
     actions.add_child(export)
-    var done := Button.new()
-    done.text="Done"
-    done.custom_minimum_size=Vector2(95,48)
-    done.pressed.connect(func(): _flush_ring(); finish.call())
-    actions.add_child(done)
+    back_button=Button.new()
+    back_button.text="Back"
+    back_button.custom_minimum_size=Vector2(95,48)
+    back_button.mouse_filter=Control.MOUSE_FILTER_IGNORE
+    back_button.pressed.connect(finish)
+    actions.add_child(back_button)
     _region_changed(region_picker.selected)
     update_camera()
 
