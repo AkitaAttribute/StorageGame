@@ -460,12 +460,18 @@ def add_wardrobe(doc, raw_bin, cache):
                     uniform=section_radius(top_tri,max(ny,shirt_hem+.002),ux,uz)
                     # Outside the skirt and body, but no wider than the
                     # original uniform unless coverage actually needs it.
-                    target=max(outer+.010,skin+.014,uniform+.008,.045)
+                    # Build 92's posed-triangle diagnostics locate the
+                    # remaining contact exclusively in the negative-Z
+                    # lower hem quadrants during alternating strides.
+                    # Provide local radial ease there, not a raised hem
+                    # or a broad convex outline over the entire skirt.
+                    stride_ease=.024*smooth(.35,.75,-uz)*(1.-smooth(fitted_hem+.018,fitted_hem+.065,ny))
+                    skirt_clearance=outer+.010+stride_ease
+                    target=max(skirt_clearance,skin+.014,uniform+.008,.045)
                     nr=radius+(target-radius)*amount
                     if ny<skirt_waist+.018:
-                        # Never interpolate back inside the measured
-                        # skirt envelope at the transition to the waist.
-                        nr=max(nr,outer+.010)
+                        # Retain local clearance even at the blend boundary.
+                        nr=max(nr,skirt_clearance)
                     x,z=hips[0]+ux*nr,hips[2]+uz*nr
                 if arm>.55 and abs(dx)>.26:
                     side=min(arm_axes,key=lambda k:abs(x-arm_axes[k][1][0]))
