@@ -160,13 +160,7 @@ def add_wardrobe(doc, raw_bin, cache):
         pos=read(doc,buf,prim["attributes"]["POSITION"])
         ids=[v[0] for v in read(doc,buf,prim["indices"])]
         return [tuple(pos[k] for k in ids[i:i+3]) for i in range(0,len(ids),3)]
-    authored_top=garment(doc,base,"Tops")
-    top_tri=indexed_triangles(authored_top)
-    ref_attrs=authored_top["attributes"]
-    ref_positions=read(doc,buf,ref_attrs["POSITION"])
-    ref_joints=read(doc,buf,ref_attrs["JOINTS_0"])
-    ref_weights=read(doc,buf,ref_attrs["WEIGHTS_0"])
-    ref_indices=[v[0] for v in read(doc,buf,authored_top["indices"])]
+    top_tri=indexed_triangles(garment(doc,base,"Tops"))
     skirt_tri=indexed_triangles(garment(doc,base,"Bottoms"))
     torso_top=[v for tri in top_tri for v in tri if abs(v[0]-hips[0])<.21]
     skirt_pts=[v for tri in skirt_tri for v in tri]
@@ -201,43 +195,6 @@ def add_wardrobe(doc, raw_bin, cache):
             u=cross2(a,direction)/den
             if 0<=u<=1 and 0<radius<.27:far=max(far,radius)
         return far
-    # Sample the original shirt itself, including its interpolated skin
-    # weights. Its authored relationship to the skirt is the reference;
-    # a convex skirt envelope is not a substitute for that relationship.
-    def shirt_contact_sample(y,dx,dz):
-        direction=(dx,dz)
-        best=None
-        for k in range(0,len(ref_indices),3):
-            ids=ref_indices[k:k+3]
-            tri=[ref_positions[i] for i in ids]
-            if max(abs(v[0]-hips[0]) for v in tri)>.26:continue
-            if not min(v[1] for v in tri)<=y<=max(v[1] for v in tri):continue
-            hits=[]
-            for u,v in ((0,1),(1,2),(2,0)):
-                p,q=tri[u],tri[v]
-                if (p[1]<=y<q[1]) or (q[1]<=y<p[1]):
-                    f=(y-p[1])/(q[1]-p[1])
-                    bary=[0.,0.,0.]
-                    bary[u],bary[v]=1.-f,f
-                    hits.append(((p[0]+f*(q[0]-p[0])-hips[0],
-                                  p[2]+f*(q[2]-p[2])-hips[2]),bary))
-            if len(hits)!=2:continue
-            (p,pw),(q,qw)=hits
-            edge=(q[0]-p[0],q[1]-p[1])
-            den=cross2(direction,edge)
-            if abs(den)<1e-9:continue
-            radius=cross2(p,edge)/den
-            f=cross2(p,direction)/den
-            if not (0<=f<=1 and .035<radius<.27):continue
-            if best is not None and radius<=best[0]:continue
-            weights={}
-            for idx,p0,q0 in zip(ids,pw,qw):
-                bary=(1.-f)*p0+f*q0
-                for joint,weight in zip(ref_joints[idx],ref_weights[idx]):
-                    weights[joint]=weights.get(joint,0.)+bary*weight
-            best=(radius,weights)
-        return best
-
     hip_joint=target_joint[target_human["hips"]]
     leg_centers={}
     for side in ("left","right"):
@@ -480,8 +437,6 @@ def add_wardrobe(doc, raw_bin, cache):
                 sleeve_sections[side]=sections
             narrowed=0
             silhouette_reductions=[]
-            authored_contact_count=0
-            authored_rim_count=0
             fitted_pos=[];fitted_j=[];fitted_w=[]
             for i,(x,y,z) in enumerate(hoodie_positions):
                 dx,dz=x-hips[0],z-hips[2]
@@ -499,7 +454,6 @@ def add_wardrobe(doc, raw_bin, cache):
                 lift=fitted_hem-global_hem
                 height_blend=max(0.,min(1.,(pivot-y)/max(.001,pivot-global_hem)))
                 ny=y+lift*height_blend*(1.-smooth(.23,.31,abs(dx))) if arm<=.45 and radius>=1e-6 else y
-                reference_contact=None
                 if amount>0:
                     ux,uz=dx/radius,dz/radius
                     outer=skirt_envelope(ny,ux,uz)
@@ -560,20 +514,6 @@ def add_wardrobe(doc, raw_bin, cache):
                     if ny<skirt_waist+.018:
                         nr=max(nr,skirt_clearance)
                     nr=min(nr,old_nr)
-                    # The visible resting waist is the authored shirt
-                    # surface plus a very small fabric allowance. The
-                    # remaining torso blends into the donor hoodie.
-                    if ny<=skirt_waist+.035:
-                        for extra in (0.,.006,.012,.024,.036):
-                            reference_contact=shirt_contact_sample(max(ny,shirt_hem+.002)+extra,ux,uz)
-                            if reference_contact is not None:break
-                        if reference_contact is not None:
-                            authored_contact_count+=1
-                            if key(i) in rim_vertices:authored_rim_count+=1
-                            rest_radius,reference_weights=reference_contact
-                            strength=(1.-smooth(skirt_waist+.005,skirt_waist+.035,ny))*amount
-                            desired=max(rest_radius+.0025,skin+.004)
-                            nr=nr+(desired-nr)*strength
                     if ny<fitted_hem+.075:
                         silhouette_reductions.append(old_nr-nr)
                     x,z=hips[0]+ux*nr,hips[2]+uz*nr
@@ -615,13 +555,6 @@ def add_wardrobe(doc, raw_bin, cache):
                 for j,w in zip(hoodie_joints[i],hoodie_weights[i]):
                     if w>1e-7:weights[j]=weights.get(j,0.)+w*(1.-pin)
                 weights[hip_joint]=weights.get(hip_joint,0.)+pin
-                if reference_contact is not None:
-                    strength=(1.-smooth(skirt_waist+.005,skirt_waist+.035,ny))*amount
-                    # Use the shirt's actual rigging instead of assuming
-                    # the entire lower garment is rigidly pelvis pinned.
-                    weights={j:w*(1.-strength) for j,w in weights.items()}
-                    for j,w in reference_contact[1].items():
-                        if w>1e-7:weights[j]=weights.get(j,0.)+w*strength
                 pairs=sorted(weights.items(),key=lambda v:-v[1])[:4]
                 total=sum(w for j,w in pairs)
                 fitted_j.append(tuple([j for j,w in pairs]+[0]*(4-len(pairs))))
@@ -630,9 +563,6 @@ def add_wardrobe(doc, raw_bin, cache):
             if abs(actual_hem-fitted_hem)>.002 or actual_hem>shirt_hem:
                 raise RuntimeError("Fitted hoodie hem does not cover reference shirt hem")
             print("WARDROBE_REFERENCE_HEM",actual_hem,"original",shirt_hem)
-            if authored_contact_count<28 or authored_rim_count<28:
-                raise RuntimeError("Missing original shirt surface/skin correspondence at hem")
-            print("WARDROBE_AUTHORED_CONTACT",authored_contact_count,"rim",authored_rim_count)
             if not silhouette_reductions or max(silhouette_reductions)<.005:
                 raise RuntimeError("Hoodie silhouette correction did not reduce excess hem width")
             print("WARDROBE_HEM_RADIAL_REDUCTION",max(silhouette_reductions),

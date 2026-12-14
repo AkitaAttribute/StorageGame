@@ -72,6 +72,8 @@ var cloth_skin_samples: Array[Dictionary] = []
 var cloth_skin_bones: Dictionary = {}
 var hoodie_hem_drivers: Array[Dictionary] = []
 var hoodie_hem_offsets := PackedFloat32Array()
+var manual_hem_enabled := false
+var manual_hem_offsets := PackedFloat32Array()
 const HOOD_HEM_LIMIT := .075
 const HOOD_HEM_MARGIN := .006
 
@@ -567,6 +569,7 @@ func cache_hoodie_hem() -> void:
         hoodie_hem_drivers.append({"bone":bone,"sector":int(name.get_slice("_",2)),"point":point})
     hoodie_hem_drivers.sort_custom(func(a,b): return int(a["sector"]) < int(b["sector"]))
     hoodie_hem_offsets.resize(hoodie_hem_drivers.size())
+    manual_hem_offsets.resize(hoodie_hem_drivers.size())
     hoodie_hem_cached_goals.resize(hoodie_hem_drivers.size())
     if hoodie_hem_drivers.size()==28:
         hoodie_hem_low = INF
@@ -763,6 +766,36 @@ func hoodie_hem_goals(points: PackedVector3Array) -> PackedFloat32Array:
             goals[j] = maxf(goals[j],demand)
     return goals
 
+# Manual calibration is a separate, opt-in path. The actual same skinned
+# hem drivers are moved; the expensive skirt triangle search is bypassed.
+func set_manual_hem(enabled: bool) -> void:
+    manual_hem_enabled = enabled
+    hoodie_hem_clock = HOOD_HEM_PERIOD
+    hoodie_hem_cached_goals.fill(0.0)
+
+func set_manual_hem_mm(index: int, mm: float) -> void:
+    if index < 0:
+        for i in range(manual_hem_offsets.size()):
+            manual_hem_offsets[i] = clampf(mm*.001,-.080,.080)
+    elif index < manual_hem_offsets.size():
+        manual_hem_offsets[index] = clampf(mm*.001,-.080,.080)
+
+func manual_hem_profile() -> Dictionary:
+    var sectors: Array[Dictionary] = []
+    for i in range(hoodie_hem_drivers.size()):
+        var p: Vector3 = hoodie_hem_drivers[i]["point"]
+        var radius := Vector2(p.x,p.z).length()
+        var correction := maxf(manual_hem_offsets[i],.025-radius)
+        sectors.append({"sector":int(hoodie_hem_drivers[i]["sector"]),
+            "angle_deg":rad_to_deg(atan2(p.z,p.x)),
+            "rest_radius_mm":radius*1000.0,"rest_height_mm":p.y*1000.0,
+            "requested_offset_mm":manual_hem_offsets[i]*1000.0,
+            "target_radius_mm":(radius+correction)*1000.0,
+            "applied_offset_mm":hoodie_hem_offsets[i]*1000.0})
+    return {"schema":"storagegame.hem_calibration.v1","units":"mm",
+        "manual_enabled":manual_hem_enabled,"build":str(ProjectSettings.get_setting("application/config/version")),
+        "sectors":sectors}
+
 func solve_hoodie_hem(delta: float, state: String) -> void:
     var started := Time.get_ticks_usec()
     hoodie_hem_last_usec = 0
@@ -772,7 +805,7 @@ func solve_hoodie_hem(delta: float, state: String) -> void:
     var rest_hips := skeleton.get_bone_global_rest(hips)
     var active := hoodie_enabled and skirt_enabled
     hoodie_hem_clock += delta
-    var refresh := active and (hoodie_hem_clock>=HOOD_HEM_PERIOD-.000001 or state!=hoodie_hem_previous_state)
+    var refresh := active and not manual_hem_enabled and (hoodie_hem_clock>=HOOD_HEM_PERIOD-.000001 or state!=hoodie_hem_previous_state)
     hoodie_hem_previous_state = state
     if refresh:
         hoodie_hem_clock = 0.0
@@ -828,15 +861,14 @@ func solve_hoodie_hem(delta: float, state: String) -> void:
         # Immediate contact response and quick elastic return. With no
         # contact the fitted reference silhouette is the resting shape.
         var goal := hoodie_hem_cached_goals[i]
-        # A cached contact target must not teleport fabric outward.
-        # Follow it with a bounded continuous displacement each tick.
-        # The reference fit should do most of the contact work; the
-        # animated drivers are residual correction, not the garment fit.
-        var offset := move_toward(hoodie_hem_offsets[i],goal,delta*.60)
+        var offset := maxf(goal,move_toward(hoodie_hem_offsets[i],goal,delta*.85))
+        if manual_hem_enabled:
+            goal = maxf(manual_hem_offsets[i],.025-Vector2(p.x,p.z).length())
+            offset = move_toward(hoodie_hem_offsets[i],goal,delta*.60)
         if not active:
             offset = 0.0
         hoodie_hem_offsets[i] = offset
-        hoodie_hem_peak_offset = maxf(hoodie_hem_peak_offset,offset)
+        hoodie_hem_peak_offset = maxf(hoodie_hem_peak_offset,absf(offset))
         var position := skeleton.get_bone_rest(bone).origin+rest_hips.basis.inverse()*(radial*offset)
         if not skeleton.get_bone_pose_position(bone).is_equal_approx(position):
             skeleton.set_bone_pose_position(bone,position)
