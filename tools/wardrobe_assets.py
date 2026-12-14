@@ -497,7 +497,18 @@ def add_wardrobe(doc, raw_bin, cache):
                     # peaks at rest, but do not bake stride expansion.
                     # outer already includes a 12 mm support margin;
                     # retain only 4 mm of it around the rest section.
-                    skirt_clearance=max(skirt_radius+.004 if skirt_radius>0. else 0.,max(0.,outer-.008))
+                    # The old convex support can still produce a broad
+                    # shelf even after removing stride expansion. Limit
+                    # its contribution to nearby ray sections, rather
+                    # than treating all pleat peaks as a solid outline.
+                    neighbor_radius=skirt_radius
+                    if skirt_radius>0.:
+                        for angle in (-.10,.10):
+                            ca,sa=math.cos(angle),math.sin(angle)
+                            neighbor_radius=max(neighbor_radius,section_radius(
+                                skirt_tri,min(ny,skirt_waist-.002),ux*ca-uz*sa,ux*sa+uz*ca))
+                    local_clearance=neighbor_radius+.003 if neighbor_radius>0. else 0.
+                    skirt_clearance=max(local_clearance,min(max(0.,outer-.012),local_clearance+.003))
                     target=max(skirt_clearance,skin+.009,uniform+.005,.045)
                     nr=radius+(target-radius)*amount
                     if ny<skirt_waist+.018:

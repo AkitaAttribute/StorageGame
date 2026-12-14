@@ -1201,6 +1201,7 @@ func _smoke() -> void:
                 var peak_reversal := Vector2.ZERO
                 var hem_time_total := 0
                 var hem_time_max := 0
+                var hem_peak_offset := 0.0
                 var last_step: Dictionary = {}
                 for frame in range(36):
                     animator.advance(animator.get_animation(clip).length/24.0)
@@ -1212,6 +1213,7 @@ func _smoke() -> void:
                         var hem_usec: int = secondary_collision.hoodie_hem_last_usec
                         hem_time_total += hem_usec
                         hem_time_max = maxi(hem_time_max,hem_usec)
+                        hem_peak_offset = maxf(hem_peak_offset,float(secondary_collision.hoodie_hem_peak_offset))
                     if frame<12:continue
                     for side in ["left","right"]:
                         if fitted:
@@ -1236,7 +1238,15 @@ func _smoke() -> void:
                         min_angle = minf(min_angle,angle)
                         max_angle = maxf(max_angle,angle)
                 if fitted:
-                    print("WARDROBE_HEM_TIMING ",bottom_id," ",state_name," mean_us=",float(hem_time_total)/36.0," max_us=",hem_time_max)
+                    var hem_mean := float(hem_time_total)/36.0
+                    print("WARDROBE_HEM_TIMING ",bottom_id," ",state_name," mean_us=",hem_mean," max_us=",hem_time_max," peak_offset_m=",hem_peak_offset)
+                    # Build 98 passed collision checks at ~9 ms every
+                    # frame, but the user reported severe gameplay lag.
+                    # Require a substantial reduction on the CI runner.
+                    if hem_mean>2500.0 or hem_time_max>12000:
+                        push_error("Fitted hoodie contact exceeds runtime budget")
+                        get_tree().quit(1)
+                        return
                     print("WARDROBE_ARM_STABILITY ",bottom_id," ",state_name," peak_step_deg=",peak_step*180.0/PI," reversal_deg=",peak_reversal*180.0/PI)
                     if peak_step.x>deg_to_rad(2.01) or peak_step.y>deg_to_rad(3.01) or peak_reversal.x>deg_to_rad(1.5) or peak_reversal.y>deg_to_rad(2.0):
                         push_error("Fitted outfit arm correction is discontinuous or oscillating")
