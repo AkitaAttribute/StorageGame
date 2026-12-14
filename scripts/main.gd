@@ -774,7 +774,7 @@ func route_navigation_pointer(event: InputEvent) -> bool:
     if event is InputEventScreenDrag:
         return event.index==nav_touch_index
     if event is InputEventMouseButton:
-        if event.device==InputEvent.DEVICE_ID_EMULATION and (nav_emulation_guard or nav_touch_index>=0):
+        if event.device==InputEvent.DEVICE_ID_EMULATION and (nav_emulation_guard or nav_touch_index>=0 or navigation_button_at(event.position)!=null):
             if not event.pressed:
                 nav_emulation_guard=false
             return true
@@ -843,6 +843,12 @@ func test_escape() -> void:
 
 func test_full_navigation(touch_event: bool) -> bool:
     var was_mobile:=mobile
+    var temporary_use:=false
+    if touch_event and not is_instance_valid(use_button):
+        use_button=Button.new()
+        use_button.hide()
+        hud.add_child(use_button)
+        temporary_use=true
     mobile=touch_event
     pause_button.visible=touch_event
     await get_tree().process_frame
@@ -876,6 +882,9 @@ func test_full_navigation(touch_event: bool) -> bool:
         return false
     mobile=was_mobile
     pause_button.visible=was_mobile
+    if temporary_use:
+        use_button.queue_free()
+        use_button=null
     print("NAVIGATION_ROUNDTRIP_PASS ", "touch+emulated mouse" if touch_event else "keyboard+mouse")
     return true
 
