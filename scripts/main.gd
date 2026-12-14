@@ -52,6 +52,8 @@ var character_parts: CharacterParts
 var creator: CharacterCreator
 var pause_button: Button
 var pause_panel: Control
+var pause_resume_button: Button
+var pause_customize_button: Button
 var pause_open := false
 var preview_transform: Transform3D
 var preview_active := false
@@ -487,8 +489,10 @@ func make_rollup_unit(facility: Node3D) -> void:
 
 func create_hud() -> void:
     var layer := CanvasLayer.new()
+    layer.process_mode = Node.PROCESS_MODE_ALWAYS
     add_child(layer)
     hud = Control.new()
+    hud.process_mode = Node.PROCESS_MODE_ALWAYS
     hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
     layer.add_child(hud)
@@ -570,11 +574,13 @@ func create_pause_ui() -> void:
         pause_button.pressed.connect(toggle_pause)
         hud.add_child(pause_button)
     pause_panel=Control.new()
+    pause_panel.process_mode=Node.PROCESS_MODE_ALWAYS
     pause_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     pause_panel.mouse_filter=Control.MOUSE_FILTER_STOP
     hud.add_child(pause_panel)
     var shade:=ColorRect.new()
     shade.color=Color(.035,.045,.06,.94)
+    shade.mouse_filter=Control.MOUSE_FILTER_IGNORE
     shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     pause_panel.add_child(shade)
     var center:=CenterContainer.new()
@@ -588,17 +594,21 @@ func create_pause_ui() -> void:
     title.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
     title.add_theme_font_size_override("font_size",30)
     column.add_child(title)
-    var resume:=Button.new()
-    resume.text="Resume"
-    resume.custom_minimum_size=Vector2(320,60)
-    resume.pressed.connect(toggle_pause)
-    column.add_child(resume)
-    var customize:=Button.new()
-    customize.text="Customize Character"
-    customize.custom_minimum_size=Vector2(320,60)
-    customize.disabled=wardrobe==null or not wardrobe.ready or secondary_collision==null
-    customize.pressed.connect(open_creator)
-    column.add_child(customize)
+    pause_resume_button=Button.new()
+    pause_resume_button.text="Resume"
+    pause_resume_button.custom_minimum_size=Vector2(320,60)
+    pause_resume_button.process_mode=Node.PROCESS_MODE_ALWAYS
+    pause_resume_button.pressed.connect(toggle_pause)
+    column.add_child(pause_resume_button)
+    pause_customize_button=Button.new()
+    pause_customize_button.text="Customize Character"
+    pause_customize_button.custom_minimum_size=Vector2(320,60)
+    pause_customize_button.process_mode=Node.PROCESS_MODE_ALWAYS
+    pause_customize_button.disabled=wardrobe==null or not wardrobe.ready or secondary_collision==null
+    if pause_customize_button.disabled:
+        pause_customize_button.text="Character model unavailable"
+    pause_customize_button.pressed.connect(request_creator)
+    column.add_child(pause_customize_button)
     pause_panel.hide()
 
 func release_game_input() -> void:
@@ -635,10 +645,18 @@ func toggle_pause() -> void:
     if not mobile and DisplayServer.get_name()!="headless":
         Input.mouse_mode=Input.MOUSE_MODE_VISIBLE if pause_open else Input.MOUSE_MODE_CAPTURED
 
+func request_creator() -> void:
+    if not pause_open or preview_active or secondary_collision==null:
+        return
+    # Defer the scene transition until pointer/GUI input dispatch completes.
+    # The same entry point is used by touch, mouse and keyboard activation.
+    call_deferred("open_creator")
+
 func open_creator() -> void:
     if not pause_open or preview_active or secondary_collision==null:
         return
     creator=CharacterCreator.new()
+    creator.process_mode=Node.PROCESS_MODE_ALWAYS
     hud.add_child(creator)
     creator.setup(character_parts,secondary_collision,wardrobe,choose_character_outfit,close_creator)
     preview_transform=visual.transform
@@ -646,6 +664,60 @@ func open_creator() -> void:
     visual.transform=Transform3D.IDENTITY
     preview_active=true
     pause_panel.hide()
+    print("CHARACTER_CREATOR_OPEN viewport=",creator.stage.size)
+
+func hit_menu_button(button: Button, position: Vector2) -> bool:
+    if not is_instance_valid(button) or not button.is_visible_in_tree() or button.disabled:
+        return false
+    var local := button.get_global_transform_with_canvas().affine_inverse()*position
+    return Rect2(Vector2.ZERO,button.size).has_point(local)
+
+func route_pause_pointer(event: InputEvent) -> bool:
+    if not pause_open or preview_active or not pause_panel.is_visible_in_tree():
+        return false
+    var point := Vector2.ZERO
+    if event is InputEventScreenTouch and event.pressed:
+        point=event.position
+    elif event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT:
+        point=event.position
+    else:
+        return false
+    # Route the actual pointer coordinates while paused, rather than
+    # depending on platform touch-to-mouse emulation or GUI focus.
+    if hit_menu_button(pause_customize_button,point):
+        request_creator()
+        return true
+    if hit_menu_button(pause_resume_button,point):
+        call_deferred("toggle_pause")
+        return true
+    return false
+
+func test_customize_pointer(touch_event: bool) -> void:
+    var center := pause_customize_button.get_global_transform_with_canvas()* (pause_customize_button.size*.5)
+    if touch_event:
+        var down := InputEventScreenTouch.new()
+        down.position=center
+        down.index=0
+        down.pressed=true
+        get_viewport().push_input(down,true)
+        var up := InputEventScreenTouch.new()
+        up.position=center
+        up.index=0
+        up.pressed=false
+        get_viewport().push_input(up,true)
+    else:
+        var down := InputEventMouseButton.new()
+        down.position=center
+        down.global_position=center
+        down.button_index=MOUSE_BUTTON_LEFT
+        down.pressed=true
+        get_viewport().push_input(down,true)
+        var up := InputEventMouseButton.new()
+        up.position=center
+        up.global_position=center
+        up.button_index=MOUSE_BUTTON_LEFT
+        up.pressed=false
+        get_viewport().push_input(up,true)
 
 func close_creator() -> void:
     if not preview_active:
@@ -688,6 +760,8 @@ func _input(event: InputEvent) -> void:
         get_viewport().set_input_as_handled()
         return
     if pause_open:
+        if route_pause_pointer(event):
+            get_viewport().set_input_as_handled()
         return
     if mobile:
         if event is InputEventScreenTouch:
@@ -1166,9 +1240,13 @@ func _smoke() -> void:
     secondary_collision.set_outfit("original","original")
     secondary_collision.solve_hoodie_hem(1.0,"idle")
     print("WARDROBE_HEM_CREATOR_PASS")
-    # Pause, isolated stage, real part inventory, removal and JSON export.
+    # Exercise the real pointer entry path while the scene tree is paused.
     toggle_pause()
-    open_creator()
+    await get_tree().process_frame
+    await get_tree().process_frame
+    test_customize_pointer(true)
+    await get_tree().process_frame
+    await get_tree().process_frame
     if not preview_active or visual.get_parent()!=creator.stage_root or visual.get_world_3d()==world.get_world_3d() or not get_tree().paused:
         push_error("Character creator is not isolated from gameplay")
         get_tree().quit(1)
@@ -1207,6 +1285,19 @@ func _smoke() -> void:
         get_tree().quit(1)
         return
     print("CHARACTER_CREATOR_ISOLATION_PASS regions=",character_parts.regions.keys())
+    toggle_pause()
+    await get_tree().process_frame
+    await get_tree().process_frame
+    test_customize_pointer(false)
+    await get_tree().process_frame
+    await get_tree().process_frame
+    if not preview_active or not creator.is_visible_in_tree() or not creator.can_process():
+        push_error("Mouse activation failed while gameplay was paused")
+        get_tree().quit(1)
+        return
+    close_creator()
+    toggle_pause()
+    print("CHARACTER_CREATOR_POINTER_PASS touch and mouse")
     # The visually preferred Build 40 hair solver uses exactly five
     # collision proxies and leaves a non-contacting point unchanged.
     var hair_volumes := secondary_collision.colliders("HAIR")
@@ -2118,6 +2209,40 @@ func _wardrobe_visual() -> void:
     if not avatar_ready or wardrobe == null or not wardrobe.ready:
         get_tree().quit(1)
         return
+    # Exercise the visible pause menu and customization transition on a
+    # real rendered viewport, not just a direct function call in headless CI.
+    toggle_pause()
+    await get_tree().process_frame
+    await get_tree().process_frame
+    test_customize_pointer(false)
+    await get_tree().process_frame
+    await get_tree().process_frame
+    await RenderingServer.frame_post_draw
+    if not preview_active or not creator.is_visible_in_tree() or creator.stage.size.x<64 or creator.stage.size.y<64:
+        push_error("Rendered customize button failed to open a visible viewport")
+        get_tree().quit(1)
+        return
+    var capture := creator.stage.get_texture().get_image()
+    if capture==null or capture.is_empty():
+        push_error("Character creator rendered no preview")
+        get_tree().quit(1)
+        return
+    var sample_bg := capture.get_pixel(2,2)
+    var non_background := 0
+    for y in range(0,capture.get_height(),8):
+        for x in range(0,capture.get_width(),8):
+            var pixel := capture.get_pixel(x,y)
+            if Vector3(pixel.r-sample_bg.r,pixel.g-sample_bg.g,pixel.b-sample_bg.b).length()>.12:
+                non_background+=1
+    if non_background<15:
+        push_error("Character creator preview is blank")
+        get_tree().quit(1)
+        return
+    DirAccess.make_dir_recursive_absolute("/tmp/storage-wardrobe-visual")
+    get_viewport().get_texture().get_image().save_png("/tmp/storage-wardrobe-visual/character-creator.png")
+    print("CHARACTER_CREATOR_RENDER_PASS pixels=",non_background)
+    close_creator()
+    toggle_pause()
     set_physics_process(false)
     set_process(false)
     hud.hide()

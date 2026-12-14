@@ -45,6 +45,7 @@ func setup(p: Parts, collision: RefCounted, clothes: RefCounted, on_outfit: Call
     wardrobe=clothes
     choose_outfit=on_outfit
     finish=on_finish
+    process_mode=Node.PROCESS_MODE_ALWAYS
     set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     mouse_filter=Control.MOUSE_FILTER_STOP
     var bg := ColorRect.new()
@@ -58,10 +59,12 @@ func setup(p: Parts, collision: RefCounted, clothes: RefCounted, on_outfit: Call
     add_child(layout)
     var view := SubViewportContainer.new()
     view.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+    view.custom_minimum_size=Vector2(200,100)
     view.stretch=true
     layout.add_child(view)
     stage=SubViewport.new()
     stage.own_world_3d=true
+    stage.process_mode=Node.PROCESS_MODE_ALWAYS
     stage.render_target_update_mode=SubViewport.UPDATE_ALWAYS
     view.add_child(stage)
     stage_root=Node3D.new()
