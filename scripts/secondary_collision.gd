@@ -33,6 +33,18 @@ var fitted_skirt_samples: Array[Dictionary] = []
 var fitted_skirt_bones: Dictionary = {}
 var fitted_skirt_triangles: Array[Vector3i] = []
 var hoodie_contact_faces := PackedVector3Array()
+var fitted_skirt_edges: Array[Vector2i] = []
+# Uniform angular/height bins are conservative broad phase only.
+# Each candidate still receives the exact triangle intersection test.
+const HOOD_CONTACT_ANGLES := 64
+const HOOD_CONTACT_HEIGHT := .010
+var hoodie_face_bins: Dictionary = {}
+var hoodie_edge_bins: Dictionary = {}
+var hoodie_bin_left := PackedVector2Array()
+var hoodie_bin_right := PackedVector2Array()
+var hoodie_hem_low := 0.0
+var hoodie_hem_high := 0.0
+var hoodie_hem_last_usec := 0
 var hoodie_arm_offset: Dictionary = {"left": 0.0, "right": 0.0}
 # Cache contact targets, not the actual animated arm pose. Expensive skin
 # sampling is limited to 15 Hz; the authored animation still runs every tick.
@@ -518,7 +530,16 @@ func cache_fitted_skirt(avatar: Node3D) -> void:
                 var z := indices[i+2]
                 if mapped.has(x) and mapped.has(y) and mapped.has(z):
                     fitted_skirt_triangles.append(Vector3i(int(mapped[x]),int(mapped[y]),int(mapped[z])))
-    print("FITTED_SKIRT_CACHE ",fitted_skirt_samples.size()," triangles=",fitted_skirt_triangles.size())
+    # Indexed edges are shared by neighboring triangles. Sample each
+    # edge once rather than repeating identical skin contact queries.
+    var unique_edges: Dictionary = {}
+    for triangle in fitted_skirt_triangles:
+        for pair in [Vector2i(triangle.x,triangle.y),Vector2i(triangle.y,triangle.z),Vector2i(triangle.z,triangle.x)]:
+            var edge := Vector2i(mini(pair.x,pair.y),maxi(pair.x,pair.y))
+            if edge.x!=edge.y and not unique_edges.has(edge):
+                unique_edges[edge] = true
+                fitted_skirt_edges.append(edge)
+    print("FITTED_SKIRT_CACHE ",fitted_skirt_samples.size()," triangles=",fitted_skirt_triangles.size()," unique_edges=",fitted_skirt_edges.size())
 
 # The fitted skirt retains the original skin and solver. Measure it in
 # pelvis rest coordinates, and deform only the neighboring hoodie edge.
@@ -536,7 +557,37 @@ func cache_hoodie_hem() -> void:
         hoodie_hem_drivers.append({"bone":bone,"sector":int(name.get_slice("_",2)),"point":point})
     hoodie_hem_drivers.sort_custom(func(a,b): return int(a["sector"]) < int(b["sector"]))
     hoodie_hem_offsets.resize(hoodie_hem_drivers.size())
+    if hoodie_hem_drivers.size()==28:
+        hoodie_hem_low = INF
+        hoodie_hem_high = -INF
+        for entry in hoodie_hem_drivers:
+            var p: Vector3 = entry["point"]
+            hoodie_hem_low = minf(hoodie_hem_low,p.y)
+            hoodie_hem_high = maxf(hoodie_hem_high,p.y)
+        for sector_bin in range(HOOD_CONTACT_ANGLES):
+            var start_angle := TAU*float(sector_bin)/float(HOOD_CONTACT_ANGLES)
+            var finish_angle := TAU*float(sector_bin+1)/float(HOOD_CONTACT_ANGLES)
+            hoodie_bin_left.append(Vector2(cos(start_angle),sin(start_angle)))
+            hoodie_bin_right.append(Vector2(cos(finish_angle),sin(finish_angle)))
+            var candidates := PackedInt32Array()
+            for i in range(28):
+                var a: Vector3 = hoodie_hem_drivers[i]["point"]
+                var b: Vector3 = hoodie_hem_drivers[(i+1)%28]["point"]
+                if hoodie_wedge_possible(Vector2(a.x,a.z),Vector2(b.x,b.z),Vector2(b.x,b.z),sector_bin):
+                    candidates.append(i)
+            hoodie_edge_bins[sector_bin] = candidates
     print("HOODIE_LOCAL_HEM_CACHE ",hoodie_hem_drivers.size())
+
+func hoodie_angular_bin(direction: Vector2) -> int:
+    return mini(HOOD_CONTACT_ANGLES-1,floori(fposmod(atan2(direction.y,direction.x),TAU)*float(HOOD_CONTACT_ANGLES)/TAU))
+
+# A convex triangle/edge cannot intersect the wedge if all of its
+# vertices lie strictly outside either of the wedge's half-planes.
+# Include a tolerance so boundary rays are never lost to rounding.
+func hoodie_wedge_possible(a: Vector2, b: Vector2, c: Vector2, sector_bin: int) -> bool:
+    var left := hoodie_bin_left[sector_bin]
+    var right := hoodie_bin_right[sector_bin]
+    return maxf(left.cross(a),maxf(left.cross(b),left.cross(c)))>=-.0001 and minf(right.cross(a),minf(right.cross(b),right.cross(c)))<=.0001
 
 # Cache the actual lower hoodie surface in pelvis-rest coordinates.
 # The lower torso is pelvis-weighted; the new hem drivers contribute
@@ -567,16 +618,38 @@ func cache_hoodie_contact_faces(avatar: Node3D) -> void:
                 continue
             if maxf(absf(a.x),maxf(absf(b.x),absf(c.x)))>.28:
                 continue
+            var face_index := hoodie_contact_faces.size()
             hoodie_contact_faces.append(a)
             hoodie_contact_faces.append(b)
             hoodie_contact_faces.append(c)
-    print("HOODIE_CONTACT_SURFACE ",hoodie_contact_faces.size()/3)
+            var y0 := floori((minf(a.y,minf(b.y,c.y))-.00001)/HOOD_CONTACT_HEIGHT)
+            var y1 := floori((maxf(a.y,maxf(b.y,c.y))+.00001)/HOOD_CONTACT_HEIGHT)
+            var a2 := Vector2(a.x,a.z)
+            var b2 := Vector2(b.x,b.z)
+            var c2 := Vector2(c.x,c.z)
+            for sector_bin in range(HOOD_CONTACT_ANGLES):
+                if not hoodie_wedge_possible(a2,b2,c2,sector_bin):
+                    continue
+                for height_bin in range(y0,y1+1):
+                    var key := Vector2i(sector_bin,height_bin)
+                    var bucket: PackedInt32Array = hoodie_face_bins.get(key,PackedInt32Array())
+                    bucket.append(face_index)
+                    hoodie_face_bins[key] = bucket
+    var max_bucket := 0
+    for bucket in hoodie_face_bins.values():
+        max_bucket = maxi(max_bucket,bucket.size())
+    print("HOODIE_CONTACT_SURFACE ",hoodie_contact_faces.size()/3," bins=",hoodie_face_bins.size()," max_candidates=",max_bucket)
 
-func hoodie_section_radius(height: float, direction: Vector2) -> float:
+func hoodie_section_radius(height: float, direction: Vector2, brute_force: bool = false) -> float:
     var origin := Vector3(0.0,height,0.0)
     var ray := Vector3(direction.x,0.0,direction.y)
     var result := 0.0
-    for i in range(0,hoodie_contact_faces.size(),3):
+    var candidates: PackedInt32Array
+    if brute_force:
+        candidates = PackedInt32Array(range(0,hoodie_contact_faces.size(),3))
+    else:
+        candidates = hoodie_face_bins.get(Vector2i(hoodie_angular_bin(direction),floori(height/HOOD_CONTACT_HEIGHT)),PackedInt32Array())
+    for i in candidates:
         var a := hoodie_contact_faces[i]
         var b := hoodie_contact_faces[i+1]
         var c := hoodie_contact_faces[i+2]
@@ -590,6 +663,24 @@ func hoodie_section_radius(height: float, direction: Vector2) -> float:
             result=maxf(result,Vector2(p.x,p.z).dot(direction))
     return result
 
+# CI checks the index against the original exhaustive scan. This is
+# not part of gameplay; the exact narrow-phase result must be preserved.
+func verify_hoodie_contact_index() -> bool:
+    if hoodie_face_bins.is_empty() or hoodie_edge_bins.size()!=HOOD_CONTACT_ANGLES:
+        return false
+    var queries := 0
+    for height_index in range(ceili((hoodie_hem_high+.065-hoodie_hem_low+.008)/.009)+1):
+        var height := hoodie_hem_low-.008+float(height_index)*.009
+        for sample in range(HOOD_CONTACT_ANGLES*2):
+            var angle := TAU*float(sample)/float(HOOD_CONTACT_ANGLES*2)
+            var direction := Vector2(cos(angle),sin(angle))
+            if absf(hoodie_section_radius(height,direction)-hoodie_section_radius(height,direction,true))>.00001:
+                print("HOODIE_CONTACT_INDEX_MISMATCH ",height," ",angle)
+                return false
+            queries += 1
+    print("HOODIE_CONTACT_INDEX_PASS queries=",queries)
+    return true
+
 # Intersect each live contact ray with the actual 28-edge resting hem.
 # A point can only push its two neighboring sectors, not the entire
 # waistband. Adjacent drivers are displaced radially, never lifted.
@@ -599,21 +690,16 @@ func hoodie_hem_goals(points: PackedVector3Array) -> PackedFloat32Array:
     goals.resize(count)
     if count != 28:
         return goals
-    var low := INF
-    var high := -INF
-    for entry in hoodie_hem_drivers:
-        var p: Vector3 = entry["point"]
-        low = minf(low,p.y)
-        high = maxf(high,p.y)
     for point in points:
-        if point.y < low-.008 or point.y > high+.065:
+        if point.y < hoodie_hem_low-.008 or point.y > hoodie_hem_high+.065:
             continue
         var radial := Vector2(point.x,point.z)
         var distance := radial.length()
         if distance < .001:
             continue
         var direction := radial/distance
-        for i in range(count):
+        var candidates: PackedInt32Array = hoodie_edge_bins.get(hoodie_angular_bin(direction),PackedInt32Array())
+        for i in candidates:
             var j := (i+1)%count
             var a: Vector3 = hoodie_hem_drivers[i]["point"]
             var b: Vector3 = hoodie_hem_drivers[j]["point"]
@@ -634,7 +720,10 @@ func hoodie_hem_goals(points: PackedVector3Array) -> PackedFloat32Array:
             # Compare against that actual section as well, so upper
             # pleat contacts are not missed by an edge-only proxy.
             var section := hoodie_section_radius(point.y,direction)
-            var surface_radius := minf(radius,section) if section>.025 else radius
+            # At higher contacts use the actual local fabric section,
+            # not an unrelated narrower hem radius: this avoids pushing
+            # an already clear torso/hem sector out unnecessarily.
+            var surface_radius := section if section>.025 else radius
             var alignment := maxf(.70,minf(direction.dot(a2.normalized()),direction.dot(b2.normalized())))
             # Transfer weights taper higher up the torso. Account for
             # that reduced response rather than under-correcting.
@@ -645,6 +734,8 @@ func hoodie_hem_goals(points: PackedVector3Array) -> PackedFloat32Array:
     return goals
 
 func solve_hoodie_hem(delta: float) -> void:
+    var started := Time.get_ticks_usec()
+    hoodie_hem_last_usec = 0
     if hoodie_hem_drivers.size() != 28:
         return
     var hips: int = rig.target_keys["hips"]
@@ -670,26 +761,26 @@ func solve_hoodie_hem(delta: float) -> void:
         # A pleat's edge can intersect the hoodie even when neither
         # of its endpoints is inside the narrow waist-height band.
         # Sample the actual posed triangle edges and centers as well.
-        var contacts := points.duplicate()
-        var low := INF
-        var high := -INF
-        for entry in hoodie_hem_drivers:
-            var p: Vector3 = entry["point"]
-            low=minf(low,p.y)
-            high=maxf(high,p.y)
-        for triangle in fitted_skirt_triangles:
-            var a := points[triangle.x]
-            var b := points[triangle.y]
-            var c := points[triangle.z]
-            if minf(a.y,minf(b.y,c.y))>high+.065 or maxf(a.y,maxf(b.y,c.y))<low-.008:
+        var contacts := PackedVector3Array()
+        var low := hoodie_hem_low-.008
+        var high := hoodie_hem_high+.065
+        for point in points:
+            if point.y>=low and point.y<=high:
+                contacts.append(point)
+        for edge in fitted_skirt_edges:
+            var p := points[edge.x]
+            var q := points[edge.y]
+            if minf(p.y,q.y)>high or maxf(p.y,q.y)<low:
                 continue
-            for edge in [[a,b],[b,c],[c,a]]:
-                var p: Vector3 = edge[0]
-                var q: Vector3 = edge[1]
-                var steps := clampi(ceili(p.distance_to(q)/.008),1,16)
-                for k in range(1,steps):
-                    contacts.append(p.lerp(q,float(k)/float(steps)))
-            contacts.append((a+b+c)/3.0)
+            var steps := clampi(ceili(p.distance_to(q)/.008),1,16)
+            for k in range(1,steps):
+                var sample := p.lerp(q,float(k)/float(steps))
+                if sample.y>=low and sample.y<=high:
+                    contacts.append(sample)
+        for triangle in fitted_skirt_triangles:
+            var center := (points[triangle.x]+points[triangle.y]+points[triangle.z])/3.0
+            if center.y>=low and center.y<=high:
+                contacts.append(center)
         goals = hoodie_hem_goals(contacts)
     for i in range(hoodie_hem_drivers.size()):
         var entry: Dictionary = hoodie_hem_drivers[i]
@@ -704,6 +795,7 @@ func solve_hoodie_hem(delta: float) -> void:
         hoodie_hem_offsets[i] = offset
         skeleton.set_bone_pose_position(bone,skeleton.get_bone_rest(bone).origin+rest_hips.basis.inverse()*(radial*offset))
     skeleton.force_update_all_bone_transforms()
+    hoodie_hem_last_usec = Time.get_ticks_usec()-started
 
 func fitted_skirt_grid() -> Dictionary:
     var result: Dictionary = {}

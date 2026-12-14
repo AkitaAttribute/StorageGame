@@ -1199,6 +1199,8 @@ func _smoke() -> void:
                 var last_correction: Dictionary = {}
                 var peak_step := Vector2.ZERO
                 var peak_reversal := Vector2.ZERO
+                var hem_time_total := 0
+                var hem_time_max := 0
                 var last_step: Dictionary = {}
                 for frame in range(36):
                     animator.advance(animator.get_animation(clip).length/24.0)
@@ -1206,6 +1208,10 @@ func _smoke() -> void:
                     natural_gait.limit_torso(0.0 if state_name == "idle" else 1.0)
                     natural_gait.keep_arms_clear(1.0/60.0,0.0 if state_name == "idle" else SPEED,false,state_name,animator.current_animation_position/animator.get_animation(clip).length)
                     secondary_collision.tick(1.0/60.0,natural_gait,false)
+                    if fitted:
+                        var hem_usec: int = secondary_collision.hoodie_hem_last_usec
+                        hem_time_total += hem_usec
+                        hem_time_max = maxi(hem_time_max,hem_usec)
                     if frame<12:continue
                     for side in ["left","right"]:
                         if fitted:
@@ -1230,6 +1236,7 @@ func _smoke() -> void:
                         min_angle = minf(min_angle,angle)
                         max_angle = maxf(max_angle,angle)
                 if fitted:
+                    print("WARDROBE_HEM_TIMING ",bottom_id," ",state_name," mean_us=",float(hem_time_total)/36.0," max_us=",hem_time_max)
                     print("WARDROBE_ARM_STABILITY ",bottom_id," ",state_name," peak_step_deg=",peak_step*180.0/PI," reversal_deg=",peak_reversal*180.0/PI)
                     if peak_step.x>deg_to_rad(2.01) or peak_step.y>deg_to_rad(3.01) or peak_reversal.x>deg_to_rad(1.5) or peak_reversal.y>deg_to_rad(2.0):
                         push_error("Fitted outfit arm correction is discontinuous or oscillating")
@@ -1982,6 +1989,10 @@ func _wardrobe_visual() -> void:
     # but not the opposite side of the garment.
     if secondary_collision.hoodie_hem_drivers.size() != 28:
         push_error("Missing localized hoodie hem drivers")
+        get_tree().quit(1)
+        return
+    if not secondary_collision.verify_hoodie_contact_index():
+        push_error("Hoodie contact spatial index changed exact ray results")
         get_tree().quit(1)
         return
     var driver_point: Vector3 = secondary_collision.hoodie_hem_drivers[0]["point"]
