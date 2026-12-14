@@ -379,7 +379,9 @@ def add_wardrobe(doc, raw_bin, cache):
             # real skirt cross section, with a small outer-layer allowance.
             # Keep the original skirt faces, UVs, normals and weights.
             global_hem=min(hoodie_positions[i][1] for i in rim_vertices.values())
-            fitted_hem=shirt_hem+.030
+            # Match the original shirt hem instead of shortening the
+            # fitted hoodie above it to avoid the collision test.
+            fitted_hem=shirt_hem-.005
             pivot=max(skirt_waist+.095,fitted_hem+.20)
             arm_set={target_joint[target_human[side+k]] for side in ("left","right")
                      for k in ("UpperArm","LowerArm","Hand","Shoulder")}
@@ -394,9 +396,19 @@ def add_wardrobe(doc, raw_bin, cache):
             dirs=[(math.cos(i*math.tau/48),math.sin(i*math.tau/48)) for i in range(48)]
             def skirt_envelope(y,ux,uz):
                 if y>skirt_waist+.030:return 0.
-                points=[(v[0]-hips[0],v[2]-hips[2]) for v in skirt_pts
-                        if abs(v[1]-min(y,skirt_waist))<.046]
-                if not points:return section_radius(skirt_tri,min(y,skirt_waist-.002),ux,uz)
+                # Use local horizontal skirt slices, not the convex hull
+                # of an entire 92 mm band of pleated fabric. A broader
+                # hull produces a protruding artificial waistband.
+                level=min(y,skirt_waist-.002)
+                points=[]
+                for height in (level-.012,level,level+.012):
+                    for tri in skirt_tri:
+                        for p,q in zip(tri,tri[1:]+tri[:1]):
+                            if (p[1]<=height<q[1]) or (q[1]<=height<p[1]):
+                                t=(height-p[1])/(q[1]-p[1])
+                                points.append((p[0]+t*(q[0]-p[0])-hips[0],
+                                               p[2]+t*(q[2]-p[2])-hips[2]))
+                if not points:return section_radius(skirt_tri,level,ux,uz)
                 supports=[max(x*a+z*b for x,z in points)+.012 for a,b in dirs]
                 return min(h/(ux*a+uz*b) for h,(a,b) in zip(supports,dirs) if ux*a+uz*b>.10)
             arm_axes={}
@@ -434,7 +446,13 @@ def add_wardrobe(doc, raw_bin, cache):
                 arm=sum(w for j,w in zip(hoodie_joints[i],hoodie_weights[i]) if j in arm_set)
                 amount=(1.-smooth(global_hem+.045,pivot,y))*(1.-smooth(.23,.31,abs(dx)))
                 if arm>.45 or radius<1e-6:amount=0.
-                ny=y+(fitted_hem-global_hem)*amount
+                # Keep the vertical map monotone: using a smoothstep
+                # blend for a large upward displacement can fold the
+                # lower torso over itself. The affine stretch below
+                # the pivot preserves ring order.
+                lift=fitted_hem-global_hem
+                height_blend=max(0.,min(1.,(pivot-y)/max(.001,pivot-global_hem)))
+                ny=y+lift*height_blend*(1.-smooth(.23,.31,abs(dx))) if arm<=.45 and radius>=1e-6 else y
                 if amount>0:
                     ux,uz=dx/radius,dz/radius
                     outer=skirt_envelope(ny,ux,uz)
@@ -474,6 +492,10 @@ def add_wardrobe(doc, raw_bin, cache):
                 total=sum(w for j,w in pairs)
                 fitted_j.append(tuple([j for j,w in pairs]+[0]*(4-len(pairs))))
                 fitted_w.append(tuple([w/total for j,w in pairs]+[0.]*(4-len(pairs))))
+            actual_hem=min(fitted_pos[i][1] for i in rim_vertices.values())
+            if abs(actual_hem-fitted_hem)>.002 or actual_hem>shirt_hem:
+                raise RuntimeError("Fitted hoodie hem does not cover reference shirt hem")
+            print("WARDROBE_REFERENCE_HEM",actual_hem,"original",shirt_hem)
             if narrowed<30:raise RuntimeError("Fitted sleeve geometry not found")
             print("WARDROBE_FITTED_SLEEVES",narrowed,"vertices, original arm lengths preserved")
             open_hoodie["attributes"]["POSITION"]=accessor(fitted_pos,"VEC3",5126,34962)

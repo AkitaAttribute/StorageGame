@@ -60,6 +60,7 @@ func set_outfit(top: String, bottom: String) -> void:
         fitted_elbow_goal = {"left":0.0,"right":0.0}
         fitted_elbow_offset = {"left":0.0,"right":0.0}
         hoodie_arm_offset = {"left":0.0,"right":0.0}
+        arm_residual = {"left":0.0,"right":0.0}
     if not skirt_enabled:
         skirt_compression = {"left": 0.0, "right": 0.0}
         arm_residual = {"left": 0.0, "right": 0.0}
@@ -513,8 +514,11 @@ func fitted_skirt_grid() -> Dictionary:
             point += (transform*rest)*float(weights[i])
         point /= float(sample["total"])
         var key := Vector2i(floori(point.y/.025),floori(point.z/.025))
-        var limits: Vector2 = result.get(key,Vector2(INF,-INF))
-        result[key]=Vector2(minf(limits.x,point.x),maxf(limits.y,point.x))
+        if not result.has(key):
+            result[key] = PackedVector3Array()
+        var bucket: PackedVector3Array = result[key]
+        bucket.append(point)
+        result[key] = bucket
     return result
 
 func fitted_sleeve_surface(side: String) -> PackedVector3Array:
@@ -542,16 +546,21 @@ func sleeve_skirt_overlap(sleeve: PackedVector3Array,grid: Dictionary,side: floa
         if point.y>pelvis.y+.28:
             continue
         var key := Vector2i(floori(point.y/.025),floori(point.z/.025))
-        for dy in range(-1,2):
-            for dz in range(-1,2):
+        for dy in range(-2,3):
+            for dz in range(-2,3):
                 var cell := key+Vector2i(dy,dz)
                 if not grid.has(cell):
                     continue
-                var edge: Vector2 = grid[cell]
-                var boundary := edge.y if side>0.0 else edge.x
-                if (boundary-pelvis.x)*side<=0.0:
-                    continue
-                overlap=maxf(overlap,(boundary-point.x)*side+.009)
+                var samples: PackedVector3Array = grid[cell]
+                for cloth in samples:
+                    if (cloth.x-pelvis.x)*side<=0.0:
+                        continue
+                    var dy := absf(cloth.y-point.y)
+                    var dz := absf(cloth.z-point.z)
+                    # Continuous contact influence, independent of cell
+                    # boundaries. Grid cells only accelerate lookup.
+                    var proximity := (1.0-smoothstep(.020,.050,dy))*(1.0-smoothstep(.020,.050,dz))
+                    overlap=maxf(overlap,maxf(0.0,(cloth.x-point.x)*side+.009)*proximity)
     return overlap
 
 func hoodie_surface() -> PackedVector3Array:
@@ -646,7 +655,10 @@ func solve_fitted_arms(delta: float, gait: RefCounted, holding: bool, held_side:
             fitted_elbow_offset[side] = 0.0
             continue
         var sign_side: float = gait.arm_sides[side]
-        var budget := maxf(0.0,minf(deg_to_rad(8.0),deg_to_rad(12.0)-float(arm_residual[side])-float(trouser_arm_offset[side])))
+        # One solver owns the entire correction for this outfit.
+        # The skirt solver still deforms the cloth but does not move
+        # the shoulder independently or change our budget mid-frame.
+        var budget := deg_to_rad(12.0)
         if refresh:
             var upper: int = rig.target_keys[side+"UpperArm"]
             var lower: int = rig.target_keys[side+"LowerArm"]
@@ -684,8 +696,14 @@ func solve_fitted_arms(delta: float, gait: RefCounted, holding: bool, held_side:
             skeleton.force_update_all_bone_transforms()
         # Continuous bounded motion even when the sampled contact switches.
         # No hard per-frame residual jump and no correction feedback loop.
-        var shoulder_offset := minf(budget,move_toward(float(hoodie_arm_offset[side]),float(fitted_shoulder_goal[side]),delta*deg_to_rad(120.0)))
-        var elbow_offset := move_toward(float(fitted_elbow_offset[side]),float(fitted_elbow_goal[side]),delta*deg_to_rad(180.0))
+        var previous_shoulder: float = hoodie_arm_offset[side]
+        var previous_elbow: float = fitted_elbow_offset[side]
+        var shoulder_goal: float = fitted_shoulder_goal[side]
+        var elbow_goal: float = fitted_elbow_goal[side]
+        var shoulder_filtered := lerpf(previous_shoulder,shoulder_goal,1.0-exp(-delta*(18.0 if shoulder_goal>previous_shoulder else 7.0)))
+        var elbow_filtered := lerpf(previous_elbow,elbow_goal,1.0-exp(-delta*(18.0 if elbow_goal>previous_elbow else 7.0)))
+        var shoulder_offset := minf(budget,move_toward(previous_shoulder,shoulder_filtered,delta*deg_to_rad(120.0)))
+        var elbow_offset := move_toward(previous_elbow,elbow_filtered,delta*deg_to_rad(180.0))
         hoodie_arm_offset[side] = shoulder_offset
         fitted_elbow_offset[side] = elbow_offset
         gait.abduct_chain(side,sign_side,shoulder_offset)
@@ -698,9 +716,10 @@ func layered_hand_overlap(points: Array[Vector3], surface: PackedVector3Array, s
         for cloth in surface:
             if (cloth.x-pelvis.x)*side <= 0.0:
                 continue
-            if absf(cloth.y-hand.y) > .037 or absf(cloth.z-hand.z) > .037:
-                continue
-            overlap = maxf(overlap,(cloth.x-hand.x)*side+.018)
+            var dy := absf(cloth.y-hand.y)
+            var dz := absf(cloth.z-hand.z)
+            var proximity := (1.0-smoothstep(.020,.045,dy))*(1.0-smoothstep(.020,.045,dz))
+            overlap = maxf(overlap,maxf(0.0,(cloth.x-hand.x)*side+.018)*proximity)
     return overlap
 
 # The hood is behind the neck, not a spherical obstruction that pushes
@@ -824,6 +843,12 @@ func solve_hand_skirt(delta: float, gait: RefCounted, holding: bool, held_side: 
         skirt_compression[side] = minf(MAX_COMPRESSION, maxf(demand, move_toward(old, demand, delta * 0.20)))
         last_contact_compression = maxf(last_contact_compression, float(skirt_compression[side]))
     deform_skirt(gait)
+    if hoodie_enabled:
+        # Fitted hoodie owns arm correction. Retain skirt deformation
+        # and measure residual contact without applying a second pose.
+        for side in ["left","right"]:
+            arm_residual[side] = 0.0
+        return
     surface = skirt_surface()
     for side in ["left", "right"]:
         if holding and (held_side == side or held_side == "both"):
