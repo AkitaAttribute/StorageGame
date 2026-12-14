@@ -1256,24 +1256,31 @@ func _smoke() -> void:
         push_error("Open hoodie must remove exactly 28 hidden cap faces")
         get_tree().quit(1)
         return
-    # User explicitly requested a contracted hoodie, so its lower
-    # exterior must change. Preserve the upper silhouette exactly and
-    # verify every skirt triangle against the original geometry.
-    var upper_faces: Dictionary = {}
+    # The fitted torso deliberately changes below y=1.38. Only the
+    # unaffected collar/upper shoulder region should match exactly.
+    # Compare protected source faces against the complete candidate
+    # multiset so movement across a region boundary cannot hide a loss.
+    var protected_faces: Dictionary = {}
+    var protected_count := 0
     for i in range(0,original_faces.size(),3):
-        if minf(original_faces[i].y,minf(original_faces[i+1].y,original_faces[i+2].y)) > 1.18 and maxf(absf(original_faces[i].x),maxf(absf(original_faces[i+1].x),absf(original_faces[i+2].x)))<.24:
+        if minf(original_faces[i].y,minf(original_faces[i+1].y,original_faces[i+2].y)) > 1.38 and maxf(absf(original_faces[i].x),maxf(absf(original_faces[i+1].x),absf(original_faces[i+2].x)))<.22:
             var key := wardrobe_face_key(original_faces[i],original_faces[i+1],original_faces[i+2])
-            upper_faces[key] = int(upper_faces.get(key,0))+1
+            protected_faces[key] = int(protected_faces.get(key,0))+1
+            protected_count += 1
     for i in range(0,open_faces.size(),3):
-        if minf(open_faces[i].y,minf(open_faces[i+1].y,open_faces[i+2].y)) > 1.18 and maxf(absf(open_faces[i].x),maxf(absf(open_faces[i+1].x),absf(open_faces[i+2].x)))<.24:
-            var key := wardrobe_face_key(open_faces[i],open_faces[i+1],open_faces[i+2])
-            if int(upper_faces.get(key,0)) > 0:
-                upper_faces[key] = int(upper_faces[key])-1
-    for key in upper_faces:
-        if int(upper_faces[key]) != 0:
-            push_error("Upper hoodie exterior changed")
+        var key := wardrobe_face_key(open_faces[i],open_faces[i+1],open_faces[i+2])
+        if int(protected_faces.get(key,0)) > 0:
+            protected_faces[key] = int(protected_faces[key])-1
+    if protected_count == 0:
+        push_error("Hoodie protected collar region has no test faces")
+        get_tree().quit(1)
+        return
+    for key in protected_faces:
+        if int(protected_faces[key]) != 0:
+            push_error("Protected hoodie collar/shoulder exterior changed")
             get_tree().quit(1)
             return
+    print("WARDROBE_PROTECTED_HOODIE_PASS faces=",protected_count)
     var source_skirt: MeshInstance3D = wardrobe.originals["bottom"][0]["node"]
     for skirt_id in ["original","uniform"]:
         var source_faces := source_skirt.mesh.get_faces()
