@@ -40,6 +40,12 @@ const HOOD_CONTACT_ANGLES := 64
 const HOOD_CONTACT_HEIGHT := .010
 var hoodie_face_bins: Dictionary = {}
 var hoodie_edge_bins: Dictionary = {}
+var hoodie_edge_min_radius := PackedFloat32Array()
+var hoodie_edge_starts := PackedVector2Array()
+var hoodie_edge_vectors := PackedVector2Array()
+var hoodie_edge_units := PackedVector2Array()
+var hoodie_edge_heights := PackedFloat32Array()
+var hoodie_edge_cross := PackedFloat32Array()
 var hoodie_bin_left := PackedVector2Array()
 var hoodie_bin_right := PackedVector2Array()
 var hoodie_hem_low := 0.0
@@ -578,18 +584,35 @@ func cache_hoodie_hem() -> void:
             var p: Vector3 = entry["point"]
             hoodie_hem_low = minf(hoodie_hem_low,p.y)
             hoodie_hem_high = maxf(hoodie_hem_high,p.y)
+        # Immutable rest geometry: do not recreate or normalize the same
+        # 28 edge vectors for every live skirt contact point.
+        for i in range(28):
+            var a: Vector3 = hoodie_hem_drivers[i]["point"]
+            var b: Vector3 = hoodie_hem_drivers[(i+1)%28]["point"]
+            var a2 := Vector2(a.x,a.z)
+            var edge := Vector2(b.x,b.z)-a2
+            hoodie_edge_starts.append(a2)
+            hoodie_edge_vectors.append(edge)
+            hoodie_edge_units.append(a2.normalized())
+            hoodie_edge_heights.append(a.y)
+            hoodie_edge_cross.append(a2.cross(edge))
         for sector_bin in range(HOOD_CONTACT_ANGLES):
             var start_angle := TAU*float(sector_bin)/float(HOOD_CONTACT_ANGLES)
             var finish_angle := TAU*float(sector_bin+1)/float(HOOD_CONTACT_ANGLES)
             hoodie_bin_left.append(Vector2(cos(start_angle),sin(start_angle)))
             hoodie_bin_right.append(Vector2(cos(finish_angle),sin(finish_angle)))
             var candidates := PackedInt32Array()
+            var lower := INF
             for i in range(28):
-                var a: Vector3 = hoodie_hem_drivers[i]["point"]
-                var b: Vector3 = hoodie_hem_drivers[(i+1)%28]["point"]
-                if hoodie_wedge_possible(Vector2(a.x,a.z),Vector2(b.x,b.z),Vector2(b.x,b.z),sector_bin):
+                var a2 := hoodie_edge_starts[i]
+                var edge := hoodie_edge_vectors[i]
+                var b2 := a2+edge
+                if hoodie_wedge_possible(a2,b2,b2,sector_bin):
                     candidates.append(i)
+                    var t := clampf(-a2.dot(edge)/maxf(edge.length_squared(),.000000001),0.0,1.0)
+                    lower=minf(lower,(a2+edge*t).length()-.00001)
             hoodie_edge_bins[sector_bin] = candidates
+            hoodie_edge_min_radius.append(lower)
     print("HOODIE_LOCAL_HEM_CACHE ",hoodie_hem_drivers.size())
 
 func hoodie_angular_bin(direction: Vector2) -> int:
@@ -725,30 +748,31 @@ func hoodie_hem_goals(points: PackedVector3Array) -> PackedFloat32Array:
         var direction := radial/distance
         var angular_bin := hoodie_angular_bin(direction)
         var key := Vector2i(angular_bin,floori(point.y/HOOD_CONTACT_HEIGHT))
-        var candidates: PackedInt32Array = hoodie_edge_bins.get(angular_bin,PackedInt32Array())
-        var section := -1.0
         var section_lower: float = hoodie_face_min_radius.get(key,INF)
+        # No ray in this bin can demand a positive correction if the
+        # point is strictly inside both the hem and triangle bounds.
+        if distance+HOOD_HEM_MARGIN<=minf(section_lower,hoodie_edge_min_radius[angular_bin]):
+            continue
+        var candidates: PackedInt32Array = hoodie_edge_bins[angular_bin]
+        var section := -1.0
         for i in candidates:
             var j := (i+1)%count
-            var a: Vector3 = hoodie_hem_drivers[i]["point"]
-            var b: Vector3 = hoodie_hem_drivers[j]["point"]
-            var a2 := Vector2(a.x,a.z)
-            var b2 := Vector2(b.x,b.z)
-            var edge := b2-a2
+            var a2 := hoodie_edge_starts[i]
+            var edge := hoodie_edge_vectors[i]
             var denominator := direction.cross(edge)
             if absf(denominator)<.000001:
                 continue
             var t := a2.cross(direction)/denominator
-            var radius := a2.cross(edge)/denominator
+            var radius := hoodie_edge_cross[i]/denominator
             if t < -.0001 or t > 1.0001 or radius <= 0.0:
                 continue
-            var height := lerpf(a.y,b.y,clampf(t,0.0,1.0))
+            var height := lerpf(hoodie_edge_heights[i],hoodie_edge_heights[j],clampf(t,0.0,1.0))
             if point.y < height-.008 or point.y > height+.065:
                 continue
             # The edge is often wider than the fabric just above it.
             # Compare against that actual section as well, so upper
             # pleat contacts are not missed by an edge-only proxy.
-            var alignment := maxf(.70,minf(direction.dot(a2.normalized()),direction.dot(b2.normalized())))
+            var alignment := maxf(.70,minf(direction.dot(hoodie_edge_units[i]),direction.dot(hoodie_edge_units[j])))
             var influence := maxf(.55,1.0-smoothstep(.018,.110,point.y-height))
             # If even the smallest possible section cannot improve
             # either driver's current goal, skip the exact ray. This
@@ -852,6 +876,7 @@ func solve_hoodie_hem(delta: float, state: String) -> void:
         hoodie_hem_cached_goals.fill(0.0)
         hoodie_hem_clock = HOOD_HEM_PERIOD
     var changed := false
+    var inverse_hips_basis := rest_hips.basis.inverse()
     hoodie_hem_peak_offset = 0.0
     for i in range(hoodie_hem_drivers.size()):
         var entry: Dictionary = hoodie_hem_drivers[i]
@@ -869,7 +894,7 @@ func solve_hoodie_hem(delta: float, state: String) -> void:
             offset = 0.0
         hoodie_hem_offsets[i] = offset
         hoodie_hem_peak_offset = maxf(hoodie_hem_peak_offset,absf(offset))
-        var position := skeleton.get_bone_rest(bone).origin+rest_hips.basis.inverse()*(radial*offset)
+        var position := skeleton.get_bone_rest(bone).origin+inverse_hips_basis*(radial*offset)
         if not skeleton.get_bone_pose_position(bone).is_equal_approx(position):
             skeleton.set_bone_pose_position(bone,position)
             changed = true
