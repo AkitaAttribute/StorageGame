@@ -50,6 +50,10 @@ var cloth_max_segment_strain := 1.0
 var cloth_max_lift := 0.0
 var cloth_skin_samples: Array[Dictionary] = []
 var cloth_skin_bones: Dictionary = {}
+var hoodie_hem_drivers: Array[Dictionary] = []
+var hoodie_hem_offsets := PackedFloat32Array()
+const HOOD_HEM_LIMIT := .075
+const HOOD_HEM_MARGIN := .009
 
 func set_outfit(top: String, bottom: String) -> void:
     var was_fitted := hoodie_enabled and skirt_enabled
@@ -93,6 +97,7 @@ func setup(retargeter: RefCounted, root: Node3D, avatar: Node3D) -> void:
     measure_sleeves(avatar)
     measure_sleeves(avatar, true)
     cache_hoodie(avatar)
+    cache_hoodie_hem()
     cache_layered_contact(avatar)
     cache_fitted_sleeves(avatar)
     cache_fitted_skirt(avatar)
@@ -337,6 +342,8 @@ func cache_layered_contact(avatar: Node3D) -> void:
     for row in cloth_rows:
         for entry in row:
             allowed.append(int(entry["bone"]))
+    for entry in hoodie_hem_drivers:
+        allowed.append(int(entry["bone"]))
     var occupied: Dictionary = {}
     var hip := common_rest(int(rig.target_keys["hips"]))
     var neck := common_rest(int(rig.target_keys["neck"]))
@@ -498,6 +505,108 @@ func cache_fitted_skirt(avatar: Node3D) -> void:
                 occupied[cell]=true
                 fitted_skirt_samples.append({"point":point,"ids":ids,"weights":amounts,"total":total})
     print("FITTED_SKIRT_CACHE ",fitted_skirt_samples.size())
+
+# The fitted skirt retains the original skin and solver. Measure it in
+# pelvis rest coordinates, and deform only the neighboring hoodie edge.
+func cache_hoodie_hem() -> void:
+    var hips: int = rig.target_keys["hips"]
+    var origin := skeleton.get_bone_global_rest(hips).origin
+    for bone in range(skeleton.get_bone_count()):
+        var name := str(skeleton.get_bone_name(bone))
+        if not name.begins_with("HOOD_HEM_"):
+            continue
+        if skeleton.get_bone_parent(bone) != hips:
+            push_error("Hoodie hem driver is not a pelvis child")
+            continue
+        var point := skeleton.get_bone_global_rest(bone).origin-origin
+        hoodie_hem_drivers.append({"bone":bone,"sector":int(name.get_slice("_",2)),"point":point})
+    hoodie_hem_drivers.sort_custom(func(a,b): return int(a["sector"]) < int(b["sector"]))
+    hoodie_hem_offsets.resize(hoodie_hem_drivers.size())
+    print("HOODIE_LOCAL_HEM_CACHE ",hoodie_hem_drivers.size())
+
+# Intersect each live contact ray with the actual 28-edge resting hem.
+# A point can only push its two neighboring sectors, not the entire
+# waistband. Adjacent drivers are displaced radially, never lifted.
+func hoodie_hem_goals(points: PackedVector3Array) -> PackedFloat32Array:
+    var goals := PackedFloat32Array()
+    var count := hoodie_hem_drivers.size()
+    goals.resize(count)
+    if count != 28:
+        return goals
+    var low := INF
+    var high := -INF
+    for entry in hoodie_hem_drivers:
+        var p: Vector3 = entry["point"]
+        low = minf(low,p.y)
+        high = maxf(high,p.y)
+    for point in points:
+        if point.y < low-.012 or point.y > high+.030:
+            continue
+        var radial := Vector2(point.x,point.z)
+        var distance := radial.length()
+        if distance < .001:
+            continue
+        var direction := radial/distance
+        for i in range(count):
+            var j := (i+1)%count
+            var a: Vector3 = hoodie_hem_drivers[i]["point"]
+            var b: Vector3 = hoodie_hem_drivers[j]["point"]
+            var a2 := Vector2(a.x,a.z)
+            var b2 := Vector2(b.x,b.z)
+            var edge := b2-a2
+            var denominator := direction.cross(edge)
+            if absf(denominator)<.000001:
+                continue
+            var t := a2.cross(direction)/denominator
+            var radius := a2.cross(edge)/denominator
+            if t < -.0001 or t > 1.0001 or radius <= 0.0:
+                continue
+            var height := lerpf(a.y,b.y,clampf(t,0.0,1.0))
+            if point.y < height-.012 or point.y > height+.030:
+                continue
+            var alignment := maxf(.75,minf(direction.dot(a2.normalized()),direction.dot(b2.normalized())))
+            var demand := clampf((distance+HOOD_HEM_MARGIN-radius)/alignment,0.0,HOOD_HEM_LIMIT)
+            goals[i] = maxf(goals[i],demand)
+            goals[j] = maxf(goals[j],demand)
+    return goals
+
+func solve_hoodie_hem(delta: float) -> void:
+    if hoodie_hem_drivers.size() != 28:
+        return
+    var hips: int = rig.target_keys["hips"]
+    var rest_hips := skeleton.get_bone_global_rest(hips)
+    var goals := PackedFloat32Array()
+    goals.resize(hoodie_hem_drivers.size())
+    if hoodie_enabled and skirt_enabled:
+        var to_rest := rest_hips*skeleton.get_bone_global_pose(hips).affine_inverse()
+        var transforms: Dictionary = {}
+        for bone in fitted_skirt_bones:
+            var inverse_rest: Transform3D = fitted_skirt_bones[bone]
+            transforms[bone] = to_rest*skeleton.get_bone_global_pose(bone)*inverse_rest
+        var points := PackedVector3Array()
+        for sample in fitted_skirt_samples:
+            var position := Vector3.ZERO
+            var ids: Array = sample["ids"]
+            var weights: Array = sample["weights"]
+            var rest: Vector3 = sample["point"]
+            for i in range(ids.size()):
+                var transform: Transform3D = transforms[ids[i]]
+                position += (transform*rest)*float(weights[i])
+            points.append(position/float(sample["total"])-rest_hips.origin)
+        goals = hoodie_hem_goals(points)
+    for i in range(hoodie_hem_drivers.size()):
+        var entry: Dictionary = hoodie_hem_drivers[i]
+        var bone: int = entry["bone"]
+        var p: Vector3 = entry["point"]
+        var radial := Vector3(p.x,0.0,p.z).normalized()
+        # Immediate contact response and quick elastic return. With no
+        # contact the fitted reference silhouette is the resting shape.
+        var offset := maxf(goals[i],move_toward(hoodie_hem_offsets[i],goals[i],delta*.35))
+        if not (hoodie_enabled and skirt_enabled):
+            offset = 0.0
+        hoodie_hem_offsets[i] = offset
+        skeleton.set_bone_pose_position(bone,skeleton.get_bone_rest(bone).origin+rest_hips.basis.inverse()*(radial*offset))
+    skeleton.force_update_all_bone_transforms()
 
 func fitted_skirt_grid() -> Dictionary:
     var result: Dictionary = {}
@@ -1093,6 +1202,7 @@ func tick(delta: float, gait: RefCounted = null, holding: bool = false, held_sid
             # Both skirt combinations use the exact authored mesh and
             # its original leg and hand collision solver.
             solve_hand_skirt(delta, gait, holding, held_side)
+            solve_hoodie_hem(delta)
             solve_trouser_arms(delta, gait, holding, held_side)
             solve_hoodie_arms(delta, gait, holding, held_side)
         var volumes := colliders(str(kind))

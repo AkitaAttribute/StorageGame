@@ -1977,6 +1977,21 @@ func _wardrobe_visual() -> void:
     var focus := visual.global_position + Vector3(0,1.03,0)
     var combinations := [["original","trousers"],["hoodie","trousers"],["hoodie","original"],["original","original"]]
     var layer_check = preload("res://tools/wardrobe_layer_check.gd").new()
+    # Prove contact locality independently of the animation/mesh test:
+    # an artificial point on the first hem sector must push that area,
+    # but not the opposite side of the garment.
+    if secondary_collision.hoodie_hem_drivers.size() != 28:
+        push_error("Missing localized hoodie hem drivers")
+        get_tree().quit(1)
+        return
+    var driver_point: Vector3 = secondary_collision.hoodie_hem_drivers[0]["point"]
+    var driver_radial := Vector3(driver_point.x,0.0,driver_point.z).normalized()
+    var local_goals: PackedFloat32Array = secondary_collision.hoodie_hem_goals(PackedVector3Array([driver_point+driver_radial*.020]))
+    if local_goals[0] < .015 or local_goals[14] > .0001:
+        push_error("Hoodie contact correction is not local")
+        get_tree().quit(1)
+        return
+    print("WARDROBE_LOCAL_HEM_PASS contact=",local_goals[0]," opposite=",local_goals[14])
     var seam_crossings := 0
     var skirt_body_crossings := 0
     var hand_torso_crossings := 0

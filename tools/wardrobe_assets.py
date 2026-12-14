@@ -489,12 +489,15 @@ def add_wardrobe(doc, raw_bin, cache):
                     # Outside the actual skirt slice, a small fabric
                     # allowance is enough. Preserve the full conservative
                     # clearance only at the verified negative-Z hem.
-                    skirt_clearance=max(0.,outer-.009*(1.-contact_zone))+.003+.007*contact_zone+stride_ease
+                    # Start from the actual ray/triangle section, not the
+                    # convex support plus worst-case stride allowances.
+                    # Animated contact is handled by the hem drivers below.
+                    skirt_radius=section_radius(skirt_tri,min(ny,skirt_waist-.002),ux,uz) if ny<skirt_waist+.018 else 0.
+                    skirt_clearance=skirt_radius+.004 if skirt_radius>0. else 0.
                     target=max(skirt_clearance,skin+.009,uniform+.005,.045)
                     nr=radius+(target-radius)*amount
                     if ny<skirt_waist+.018:
                         nr=max(nr,skirt_clearance)
-                    # Do not widen any part of the previous fit.
                     nr=min(nr,old_nr)
                     if ny<fitted_hem+.075:
                         silhouette_reductions.append(old_nr-nr)
@@ -594,6 +597,58 @@ def add_wardrobe(doc, raw_bin, cache):
                 raise RuntimeError("Hem perimeter connectivity mismatch")
             ids=[edge_vertices[k] for k in ring]
             outer=[fitted_pos[i] for i in ids]
+            # Independent pelvis-child translation drivers, one for each
+            # actual welded hem vertex. Bind transforms leave the base
+            # geometry unchanged. Adjacent sectors share weights, so
+            # contact bends the fabric locally instead of inflating it.
+            driver_joints=[]
+            hip_node=target_human["hips"]
+            hip_rest=target_rest[hip_joint]
+            for sector,position in enumerate(outer):
+                node_id=len(doc["nodes"])
+                doc["nodes"].append({"name":"HOOD_HEM_%02d"%sector,
+                                     "translation":list(point(target_bind[hip_joint],position))})
+                doc["nodes"][hip_node].setdefault("children",[]).append(node_id)
+                driver_joints.append(len(target_nodes))
+                target_joint[node_id]=len(target_nodes)
+                target_nodes.append(node_id)
+                rest=list(hip_rest)
+                rest[12:15]=position
+                target_rest.append(rest)
+                target_bind.append(inverse(rest))
+            target_skin["inverseBindMatrices"]=accessor(target_bind,"MAT4",5126,None)
+            angles=[math.atan2(z-hips[2],x-hips[0]) for x,y,z in outer]
+            sectors={k:i for i,k in enumerate(ring)}
+            for i,(x,y,z) in enumerate(fitted_pos):
+                if y>fitted_hem+.110 or math.hypot(x-hips[0],z-hips[2])<.01:continue
+                original_arm=sum(w for j,w in zip(hoodie_joints[i],hoodie_weights[i]) if j in arm_set)
+                if original_arm>.45:continue
+                fade=1.-smooth(fitted_hem+.018,fitted_hem+.110,y)
+                fade*=1.-smooth(.23,.31,abs(x-hips[0]))
+                weights_by_joint={j:w for j,w in zip(fitted_j[i],fitted_w[i]) if w>1e-7}
+                transfer=weights_by_joint.get(hip_joint,0.)*fade
+                if transfer<1e-7:continue
+                if key(i) in sectors:
+                    left=right=sectors[key(i)]
+                    mix=0.
+                else:
+                    angle=math.atan2(z-hips[2],x-hips[0])
+                    if angle<angles[0]:angle+=math.tau
+                    left=next((j for j in range(27) if angles[j]<=angle<angles[j+1]),27)
+                    right=(left+1)%28
+                    end=angles[right] if right else angles[0]+math.tau
+                    mix=(angle-angles[left])/max(1e-6,end-angles[left])
+                weights_by_joint[hip_joint]-=transfer
+                for sector,part in ((left,1.-mix),(right,mix)):
+                    j=driver_joints[sector]
+                    weights_by_joint[j]=weights_by_joint.get(j,0.)+transfer*part
+                pairs=sorted(((j,w) for j,w in weights_by_joint.items() if w>1e-7),key=lambda v:-v[1])[:4]
+                total=sum(w for j,w in pairs)
+                fitted_j[i]=tuple([j for j,w in pairs]+[0]*(4-len(pairs)))
+                fitted_w[i]=tuple([w/total for j,w in pairs]+[0.]*(4-len(pairs)))
+            open_hoodie["attributes"]["JOINTS_0"]=accessor(fitted_j,"VEC4",5123,34962)
+            open_hoodie["attributes"]["WEIGHTS_0"]=accessor(fitted_w,"VEC4",5126,34962)
+            print("WARDROBE_LOCAL_HEM_DRIVERS",len(driver_joints))
             cx,cy,cz=(sum(v[k] for v in outer)/28 for k in range(3))
             inner=[(cx+(x-cx)*.68,y+.022,cz+(z-cz)*.68) for x,y,z in outer]
             positions=outer+inner+[(cx,cy+.040,cz)]
