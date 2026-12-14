@@ -345,9 +345,6 @@ jobs:
               print(f"Verified public {platform} pack")
               target.unlink()
           PY
-          # Publish the manifest last, once both URLs serve the verified bytes.
-          gh release upload "$tag" build/manifest.json \
-            --repo "$GITHUB_REPOSITORY" --clobber
           # Publish complete reinstallable builds as a recovery route when a
           # bad PCK prevents the in-app updater from opening. Android uses the
           # persistent signing key and ascending versionCode, allowing an
@@ -356,3 +353,33 @@ jobs:
             build/StorageGame.exe \
             build/StorageGame-Android.apk \
             --repo "$GITHUB_REPOSITORY" --clobber
+          # Activate the manifest only after packs and recovery installers exist.
+          gh release upload "$tag" build/manifest.json \
+            --repo "$GITHUB_REPOSITORY" --clobber
+          # Verify the actual mutable manifest through the same anonymous,
+          # cache-busted URL and headers used by the application.
+          python3 - <<'PY'
+          import json
+          import subprocess
+          import time
+          from pathlib import Path
+
+          expected = json.loads(Path("build/manifest.json").read_text())
+          url = "https://github.com/AkitaAttribute/StorageGame/releases/download/preview/manifest.json"
+          for attempt in range(12):
+              try:
+                  response = subprocess.check_output([
+                      "curl", "--fail", "--location", "--silent", "--show-error",
+                      "--connect-timeout", "15", "--max-time", "30",
+                      "-H", "Cache-Control: no-cache", "-H", "Pragma: no-cache",
+                      f"{url}?check={time.time_ns()}",
+                  ])
+                  if json.loads(response) == expected:
+                      print(f"Verified public app manifest build {expected['build']} commit {expected['commit']}")
+                      break
+              except (subprocess.CalledProcessError, ValueError):
+                  pass
+              time.sleep(5)
+          else:
+              raise SystemExit("Public app manifest did not match the newly published build")
+          PY

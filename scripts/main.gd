@@ -141,6 +141,18 @@ func show_menu() -> void:
         if not saved.is_empty():
             start_game(saved)
     )
+    var updater := get_node_or_null("PatchableUpdater")
+    if updater != null:
+        var build_label := Label.new()
+        build_label.text = "Installed build %d" % int(updater.get("_current_build"))
+        build_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+        column.add_child(build_label)
+        if OS.get_name() in ["Android","Windows"]:
+            var check_button := Button.new()
+            check_button.text = "Check for updates"
+            check_button.custom_minimum_size = Vector2(280,56)
+            check_button.pressed.connect(func(): updater.call("check_now"))
+            column.add_child(check_button)
 
 func model(path: String, parent: Node3D) -> Node3D:
     var scene := load(path) as PackedScene

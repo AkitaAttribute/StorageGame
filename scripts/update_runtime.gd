@@ -26,6 +26,9 @@ var _pending_size := 0
 var _installing := false
 var _download_retries := 0
 var _manifest_retries := 0
+var _manual_check := false
+var _manifest_check_active := false
+var _last_manifest_build := 0
 
 # The caller obtains the effective build from the already-mounted bootstrap.
 func configure(build: int) -> void:
@@ -74,9 +77,21 @@ func _read_installed_metadata() -> Dictionary:
         return {}
     return parsed as Dictionary
 
+func check_now() -> void:
+    if _manifest_http == null or _installing or _manifest_check_active:
+        return
+    _manual_check = true
+    _manifest_retries = 0
+    _check_for_update()
+
 func _check_for_update() -> void:
+    if _manifest_http == null:
+        return
+    _manifest_check_active = true
     var err := _manifest_http.request(MANIFEST_URL + "?check=" + str(Time.get_ticks_msec()) + "-" + str(Time.get_unix_time_from_system()), ["Cache-Control: no-cache", "Pragma: no-cache"])
     if err != OK:
+        _manifest_check_active = false
+        _manual_check = false
         _show_notice("Update check could not start: " + error_string(err))
 
 func _on_manifest_received(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
@@ -86,31 +101,47 @@ func _on_manifest_received(result: int, response_code: int, _headers: PackedStri
             await get_tree().create_timer(2.0 * _manifest_retries).timeout
             _check_for_update()
             return
-        _show_notice("Update check failed (%d / HTTP %d). You can continue playing." % [result, response_code])
+        _manifest_check_active = false
+        _manual_check = false
+        _show_notice("Update check failed (%d / HTTP %d). Installed build: %d." % [result, response_code, _current_build])
         return
+    _manifest_check_active = false
     _manifest_retries = 0
+    var manual := _manual_check
+    _manual_check = false
     var parsed: Variant = JSON.parse_string(body.get_string_from_utf8())
     if typeof(parsed) != TYPE_DICTIONARY:
-        push_warning("Storage Game: invalid update manifest.")
+        _show_notice("Update server returned invalid JSON.")
         return
     var manifest: Dictionary = parsed as Dictionary
     if str(manifest.get("channel", "")) != CHANNEL:
+        _show_notice("Update server returned an unexpected channel.")
         return
     var build := int(manifest.get("build", 0))
+    _last_manifest_build = build
+    print("Storage Game updater: installed=", _current_build, " published=", build)
+    if build <= 0:
+        _show_notice("Update server returned an invalid build number.")
+        return
     if build <= _current_build:
+        if manual:
+            _show_notice("Installed build: %d.\nPublished build: %d.\nNo newer update found." % [_current_build, build])
         return
 
     var platform_key := "windows" if OS.get_name() == "Windows" else "android"
     var platform_data: Variant = manifest.get(platform_key, {})
     if typeof(platform_data) != TYPE_DICTIONARY:
+        _show_notice("Update manifest has no valid " + platform_key + " entry.")
         return
     var info: Dictionary = platform_data as Dictionary
     var url := str(info.get("url", ""))
     var sha := str(info.get("sha256", "")).to_lower()
     var size := int(info.get("bytes", 0))
     if not url.begins_with("https://github.com/AkitaAttribute/StorageGame/releases/download/preview/"):
+        _show_notice("Update build %d contains an invalid download URL." % build)
         return
-    if sha.length() != 64 or not sha.is_valid_hex_number() or size <= 0:
+    if not valid_sha256(sha) or size <= 0:
+        _show_notice("Update build %d contains an invalid checksum or file size." % build)
         return
 
     _available_build = build
@@ -119,6 +150,15 @@ func _on_manifest_received(result: int, response_code: int, _headers: PackedStri
     _pending_size = size
     _download_dialog.dialog_text = "preview build %d is available.\nInstalled build: %d.\n\nDownload and install this update?\nThe game will close or restart automatically after success." % [build, _current_build]
     _download_dialog.popup_centered(Vector2i(570, 270))
+
+# SHA-256 is a 64-digit string, not an integer; validate each digit.
+static func valid_sha256(value: String) -> bool:
+    if value.length() != 64:
+        return false
+    for i in range(value.length()):
+        if not "0123456789abcdefABCDEF".contains(value.substr(i, 1)):
+            return false
+    return true
 
 func _begin_download() -> void:
     _download_retries = 0

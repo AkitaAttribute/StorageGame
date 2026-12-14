@@ -13,6 +13,8 @@ func check(condition: bool, message: String) -> bool:
     return true
 
 func run_test() -> void:
+    if not check(Updater.valid_sha256("89b3d51f362c6419ddbf09ed2f89302bd61bc16baca42ab5c570e1522682b683") and Updater.valid_sha256("f".repeat(64)) and not Updater.valid_sha256("g".repeat(64)) and not Updater.valid_sha256("0".repeat(63)), "Manifest SHA-256 string validation failed"):
+        return
     var updater := Updater.new()
     root.add_child(updater)
     var folder := ProjectSettings.globalize_path(Updater.UPDATE_DIR)
