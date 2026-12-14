@@ -149,7 +149,7 @@ func palette(id: String) -> Array[Color]:
         # showing unrelated colors from a shared texture atlas.
         var node: MeshInstance3D = e["node"]
         var arrays: Array = mesh_sources[node].surface_get_arrays(e["surface"])
-        var uv: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+        var uv: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV] if arrays[Mesh.ARRAY_TEX_UV] != null else PackedVector2Array()
         var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX] if arrays[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
         var histogram: Dictionary = {}
         if not uv.is_empty():
@@ -193,8 +193,8 @@ func rings(id: String) -> Array[Dictionary]:
     var result: Array[Dictionary] = []
     var e: Dictionary = entries[id]
     var node: MeshInstance3D = e["node"]
-    var mesh: Mesh = mesh_sources[node]
-    if mesh.surface_get_primitive_type(e["surface"]) != Mesh.PRIMITIVE_TRIANGLES:
+    var mesh := mesh_sources[node] as ArrayMesh
+    if mesh == null or mesh.surface_get_primitive_type(e["surface"]) != Mesh.PRIMITIVE_TRIANGLES:
         ring_cache[id] = result
         return result
     var arrays: Array = mesh.surface_get_arrays(e["surface"])
