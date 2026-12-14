@@ -81,3 +81,7 @@ text(await tools.mcp__GitHub__update_ref({
 - Keep this file limited to durable user directives, development workflow, and operational guidance. Only update it when those instructions change or need correction.
 - Record changes, commit and workflow references, failures, test results, user feedback, approved baselines, and remaining issues in WORKING_HISTORY.md. Keep chronological entries and distinguish verified results from proposed work.
 - Historical notes are not current instructions. Confirm the current source, build and release before making changes.
+
+### Context budget and repeat feedback
+- User reports repeated maximum-length errors after only a few prompts. Keep tool-result excerpts narrowly targeted, preferably under 2,000 characters per file unless a larger section is essential; never repeat full source or logs in chat. Use one pinned snapshot and a single batched change set. Do not dump intermediate reasoning, patches, or repeated status reports. Retain concise technical handoff in WORKING_HISTORY.md. Chat context limits themselves cannot be disabled by repository instructions.
+- Preserve Build 93's improved arm motion; the remaining hoodie defect is the oversized exterior silhouette, not just torso coverage. Do not treat a zero-intersection test as visual acceptance. Keep the original skirt and existing coverage unless there is a demonstrated reason to change them.

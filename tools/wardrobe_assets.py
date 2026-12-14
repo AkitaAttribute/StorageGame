@@ -436,6 +436,7 @@ def add_wardrobe(doc, raw_bin, cache):
                     sections.append(samples)
                 sleeve_sections[side]=sections
             narrowed=0
+            silhouette_reductions=[]
             fitted_pos=[];fitted_j=[];fitted_w=[]
             for i,(x,y,z) in enumerate(hoodie_positions):
                 dx,dz=x-hips[0],z-hips[2]
@@ -475,13 +476,46 @@ def add_wardrobe(doc, raw_bin, cache):
                     # hem or increasing the entire waistband radius.
                     diagonal_ease=.012*smooth(.16,.30,abs(ux))*(1.-smooth(.68,.85,abs(ux)))
                     stride_ease+=diagonal_ease*smooth(.55,.78,-uz)*hem_falloff
-                    skirt_clearance=outer+.010+stride_ease
-                    target=max(skirt_clearance,skin+.014,uniform+.008,.045)
+                    # Keep the measured animated-contact quadrants from
+                    # Build 93, but stop inflating every other direction
+                    # into an artificial bell-shaped waist. The skirt
+                    # support already includes a 12 mm safety margin.
+                    contact_zone=smooth(.20,.55,-uz)*hem_falloff
+                    old_clearance=outer+.010+stride_ease
+                    old_target=max(old_clearance,skin+.014,uniform+.008,.045)
+                    old_nr=radius+(old_target-radius)*amount
+                    if ny<skirt_waist+.018:
+                        old_nr=max(old_nr,old_clearance)
+                    # Outside the actual skirt slice, a small fabric
+                    # allowance is enough. Preserve the full conservative
+                    # clearance only at the verified negative-Z hem.
+                    skirt_clearance=max(0.,outer-.009*(1.-contact_zone))+.003+.007*contact_zone+stride_ease
+                    target=max(skirt_clearance,skin+.009,uniform+.005,.045)
                     nr=radius+(target-radius)*amount
                     if ny<skirt_waist+.018:
-                        # Retain local clearance even at the blend boundary.
                         nr=max(nr,skirt_clearance)
+                    # Do not widen any part of the previous fit.
+                    nr=min(nr,old_nr)
+                    if ny<fitted_hem+.075:
+                        silhouette_reductions.append(old_nr-nr)
                     x,z=hips[0]+ux*nr,hips[2]+uz*nr
+                # Above the skirt transition the donor is still a loose
+                # male torso. Shape it to the actual avatar's shirt and
+                # skin rather than retaining that oversized outline.
+                # Leave shoulder, sleeves, collar and the lower contact
+                # band alone; fade smoothly into the existing hem fit.
+                torso_fit=smooth(skirt_waist+.035,skirt_waist+.12,ny)*(1.-smooth(1.26,1.38,ny))
+                torso_fit*=1.-smooth(.22,.30,abs(dx))
+                torso_fit*=1.-smooth(.20,.45,arm)
+                if torso_fit>0 and radius>1e-6:
+                    ux,uz=dx/radius,dz/radius
+                    current=math.hypot(x-hips[0],z-hips[2])
+                    reference=section_radius(top_tri,ny,ux,uz)
+                    body_radius=section_radius(skin_tri,ny,ux,uz)
+                    if reference>.035:
+                        target=max(reference+.009,body_radius+.012)
+                        fitted_radius=current+(min(current,target)-current)*torso_fit
+                        x,z=hips[0]+ux*fitted_radius,hips[2]+uz*fitted_radius
                 if arm>.55 and abs(dx)>.26:
                     side=min(arm_axes,key=lambda k:abs(x-arm_axes[k][1][0]))
                     a,b,c=arm_axes[side]
@@ -511,6 +545,10 @@ def add_wardrobe(doc, raw_bin, cache):
             if abs(actual_hem-fitted_hem)>.002 or actual_hem>shirt_hem:
                 raise RuntimeError("Fitted hoodie hem does not cover reference shirt hem")
             print("WARDROBE_REFERENCE_HEM",actual_hem,"original",shirt_hem)
+            if not silhouette_reductions or max(silhouette_reductions)<.005:
+                raise RuntimeError("Hoodie silhouette correction did not reduce excess hem width")
+            print("WARDROBE_HEM_RADIAL_REDUCTION",max(silhouette_reductions),
+                  "mean",sum(silhouette_reductions)/len(silhouette_reductions))
             if narrowed<30:raise RuntimeError("Fitted sleeve geometry not found")
             print("WARDROBE_FITTED_SLEEVES",narrowed,"vertices, original arm lengths preserved")
             open_hoodie["attributes"]["POSITION"]=accessor(fitted_pos,"VEC3",5126,34962)
