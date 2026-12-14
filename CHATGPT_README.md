@@ -1,6 +1,6 @@
 # StorageGame — ChatGPT instructions
 
-Last updated: 2026-11-28.
+Last updated: 2026-12-13.
 
 Read this document first in every development conversation. Then read the relevant sections of [WORKING_HISTORY.md](WORKING_HISTORY.md), inspect the current main branch and CI, and act on the user's request. This file contains standing instructions and operational guidance only; record build history, technical investigations, feedback, and implementation notes in WORKING_HISTORY.md. Do not append chronological development notes here.
 
@@ -12,6 +12,15 @@ Read this document first in every development conversation. Then read the releva
 4. **Validate the requested behavior, not merely compilation.** Where feasible, inspect actual rendered results and relevant regression tests before reporting a visual or behavioral fix. Distinguish a successful build from a verified fix. Keep progress updates concise and continue the implementation rather than treating a textual status update as completion.
 
 These standing instructions supersede older workflow notes or handoff language that suggests stopping after analysis or leaving a requested implementation for a later conversation.
+
+## Local-first, low-output development (mandatory)
+
+- Prefer one shallow clone or existing local checkout of the current target branch. Fetch once, inspect relevant files together, make the complete requested change set locally, review the diff, run available tests, then commit and push once. Do not re-clone or re-read files unnecessarily.
+- If network/authentication prevents cloning, use the connected GitHub API as a fallback. Pin the current commit SHA, batch the required reads and transformations, use one tree/commit/ref update with an expected SHA, and emit only compact results. Do not claim the fallback is a local checkout.
+- Keep full source files, large logs, binary data and intermediate diffs out of chat output wherever possible. Filter locally or in the tool call; output only relevant excerpts, errors, counts and commit/build links. Do not repeatedly dump the same source or poll CI in tight loops. Inspect the failed job's relevant diagnostic lines rather than the entire log.
+- Minimize progress narration; give concise useful milestones and a short final report covering changes, exact verification status, commit/build links and any blocker. No repeated plans, speculative explanations or restatements. Do not stop at planning or at a partial change when the remaining work is feasible.
+- For visual fixes, compare the candidate with the original outfit at equivalent poses and camera angles, including the user's reported angle. Validate real continuous animation, not only isolated poses. Do not hide a failed silhouette behind a coverage patch, enlarge the skirt to fit the hoodie, or report the issue resolved solely on a passing numerical gate.
+- Read only the relevant latest entries of WORKING_HISTORY.md after these instructions; record technical history and test results there instead of in chat.
 
 ## 1. Workflow and user preferences
 

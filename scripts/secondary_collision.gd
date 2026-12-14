@@ -40,6 +40,7 @@ var fitted_shoulder_goal: Dictionary = {"left":0.0,"right":0.0}
 var fitted_elbow_goal: Dictionary = {"left":0.0,"right":0.0}
 var fitted_elbow_offset: Dictionary = {"left":0.0,"right":0.0}
 var fitted_previous_held := ""
+var fitted_previous_state := ""
 var hoodie_back_radius := 0.0
 var trouser_arm_offset: Dictionary = {"left": 0.0, "right": 0.0}
 # Only the layered skirt uses these translation-only cloth drivers.
@@ -56,6 +57,7 @@ func set_outfit(top: String, bottom: String) -> void:
     skirt_enabled = bottom != "trousers"
     if was_fitted != (hoodie_enabled and skirt_enabled):
         fitted_contact_clock = FITTED_CONTACT_PERIOD
+        fitted_previous_state = ""
         fitted_shoulder_goal = {"left":0.0,"right":0.0}
         fitted_elbow_goal = {"left":0.0,"right":0.0}
         fitted_elbow_offset = {"left":0.0,"right":0.0}
@@ -555,11 +557,11 @@ func sleeve_skirt_overlap(sleeve: PackedVector3Array,grid: Dictionary,side: floa
                 for cloth in samples:
                     if (cloth.x-pelvis.x)*side<=0.0:
                         continue
-                    var dy := absf(cloth.y-point.y)
-                    var dz := absf(cloth.z-point.z)
+                    var distance_y := absf(cloth.y-point.y)
+                    var distance_z := absf(cloth.z-point.z)
                     # Continuous contact influence, independent of cell
                     # boundaries. Grid cells only accelerate lookup.
-                    var proximity := (1.0-smoothstep(.020,.050,dy))*(1.0-smoothstep(.020,.050,dz))
+                    var proximity := (1.0-smoothstep(.020,.050,distance_y))*(1.0-smoothstep(.020,.050,distance_z))
                     overlap=maxf(overlap,maxf(0.0,(cloth.x-point.x)*side+.009)*proximity)
     return overlap
 
@@ -639,12 +641,14 @@ func turn_fitted_elbow(side: String, sign_side: float, correction: float, gait: 
 func solve_fitted_arms(delta: float, gait: RefCounted, holding: bool, held_side: String) -> void:
     var held := held_side if holding else ""
     fitted_contact_clock += delta
-    var refresh := fitted_contact_clock >= FITTED_CONTACT_PERIOD or held != fitted_previous_held
+    var state: String = gait.arm_state
+    var refresh := fitted_contact_clock >= FITTED_CONTACT_PERIOD or held != fitted_previous_held or state != fitted_previous_state
     fitted_previous_held = held
+    fitted_previous_state = state
     var surface := PackedVector3Array()
     var skirt_grid: Dictionary = {}
     if refresh:
-        fitted_contact_clock = 0.0
+        fitted_contact_clock = fmod(fitted_contact_clock,FITTED_CONTACT_PERIOD)
         surface = hoodie_surface()
         skirt_grid = fitted_skirt_grid()
     for side in ["left","right"]:
@@ -700,6 +704,12 @@ func solve_fitted_arms(delta: float, gait: RefCounted, holding: bool, held_side:
         var previous_elbow: float = fitted_elbow_offset[side]
         var shoulder_goal: float = fitted_shoulder_goal[side]
         var elbow_goal: float = fitted_elbow_goal[side]
+        # A sub-millimetre contact fluctuation must not cause the arm
+        # to repeatedly reverse direction around its settled target.
+        if absf(shoulder_goal-previous_shoulder)<deg_to_rad(.15):
+            shoulder_goal = previous_shoulder
+        if absf(elbow_goal-previous_elbow)<deg_to_rad(.15):
+            elbow_goal = previous_elbow
         var shoulder_filtered := lerpf(previous_shoulder,shoulder_goal,1.0-exp(-delta*(18.0 if shoulder_goal>previous_shoulder else 7.0)))
         var elbow_filtered := lerpf(previous_elbow,elbow_goal,1.0-exp(-delta*(18.0 if elbow_goal>previous_elbow else 7.0)))
         var shoulder_offset := minf(budget,move_toward(previous_shoulder,shoulder_filtered,delta*deg_to_rad(120.0)))

@@ -1195,6 +1195,11 @@ func _smoke() -> void:
                 animator.seek(0.0,true)
                 var min_angle := 90.0
                 var max_angle := 0.0
+                var fitted := top_id == "hoodie" and bottom_id != "trousers"
+                var last_correction: Dictionary = {}
+                var peak_step := Vector2.ZERO
+                var peak_reversal := Vector2.ZERO
+                var last_step: Dictionary = {}
                 for frame in range(36):
                     animator.advance(animator.get_animation(clip).length/24.0)
                     retargeter.apply_pose()
@@ -1203,12 +1208,33 @@ func _smoke() -> void:
                     secondary_collision.tick(1.0/60.0,natural_gait,false)
                     if frame<12:continue
                     for side in ["left","right"]:
+                        if fitted:
+                            var correction := Vector2(float(secondary_collision.hoodie_arm_offset[side]),float(secondary_collision.fitted_elbow_offset[side]))
+                            if last_correction.has(side):
+                                var step: Vector2 = correction-Vector2(last_correction[side])
+                                peak_step = peak_step.max(step.abs())
+                                if last_step.has(side):
+                                    var previous: Vector2 = last_step[side]
+                                    # A reversal of correction direction, not
+                                    # natural animation motion, signals twitch.
+                                    if step.x*previous.x<0.0:
+                                        peak_reversal.x = maxf(peak_reversal.x,minf(absf(step.x),absf(previous.x)))
+                                    if step.y*previous.y<0.0:
+                                        peak_reversal.y = maxf(peak_reversal.y,minf(absf(step.y),absf(previous.y)))
+                                last_step[side] = step
+                            last_correction[side] = correction
                         var upper: int = retargeter.target_keys[side+"UpperArm"]
                         var lower: int = retargeter.target_keys[side+"LowerArm"]
                         var axis := retargeter.target_basis*(retargeter.target.get_bone_global_pose(lower).origin-retargeter.target.get_bone_global_pose(upper).origin)
                         var angle := rad_to_deg(atan2(axis.x*float(natural_gait.arm_sides[side]),maxf(0.001,-axis.y)))
                         min_angle = minf(min_angle,angle)
                         max_angle = maxf(max_angle,angle)
+                if fitted:
+                    print("WARDROBE_ARM_STABILITY ",bottom_id," ",state_name," peak_step_deg=",peak_step*180.0/PI," reversal_deg=",peak_reversal*180.0/PI)
+                    if peak_step.x>deg_to_rad(2.01) or peak_step.y>deg_to_rad(3.01) or peak_reversal.x>deg_to_rad(1.5) or peak_reversal.y>deg_to_rad(2.0):
+                        push_error("Fitted outfit arm correction is discontinuous or oscillating")
+                        get_tree().quit(1)
+                        return
                 print("WARDROBE_ANIMATED ",top_id,"/",bottom_id," ",state_name," min=",min_angle," max=",max_angle)
                 if min_angle < (16.0 if state_name == "idle" else 10.0) or max_angle > 32.0:
                     push_error("Outfit arm clearance regression: "+top_id+"/"+bottom_id+" "+state_name)
@@ -2016,13 +2042,15 @@ func _wardrobe_visual() -> void:
                 secondary_collision.tick(1.0/60.0,natural_gait,false)
             var views := ["front","back"]
             if bottom_id == "original":
-                views.append_array(["left","right","low_front","low_back"])
+                views.append_array(["left","right","low_front","low_back","steep_front","steep_back"])
             for view in views:
                 var offset := Vector3(0.25,-0.10,2.65 if view == "front" else -2.65)
                 if view == "left" or view == "right":
                     offset = Vector3(2.65 if view == "left" else -2.65,-0.10,0.25)
                 if view == "low_front" or view == "low_back":
                     offset = Vector3(0.25,-1.05,2.35 if view=="low_front" else -2.35)
+                if view == "steep_front" or view == "steep_back":
+                    offset = Vector3(0.25,-1.65,1.30 if view=="steep_front" else -1.30)
                 camera.global_position = focus+visual.global_transform.basis*offset
                 camera.look_at(focus,Vector3.UP)
                 await get_tree().process_frame
