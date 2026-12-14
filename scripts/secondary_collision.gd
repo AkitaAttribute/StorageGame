@@ -80,7 +80,7 @@ const HOOD_HEM_MARGIN := .006
 func set_outfit(top: String, bottom: String) -> void:
     var was_fitted := hoodie_enabled and skirt_enabled
     hoodie_enabled = top == "hoodie"
-    skirt_enabled = bottom != "trousers"
+    skirt_enabled = bottom in ["original","uniform"]
     if was_fitted != (hoodie_enabled and skirt_enabled):
         fitted_contact_clock = FITTED_CONTACT_PERIOD
         hoodie_hem_clock = HOOD_HEM_PERIOD

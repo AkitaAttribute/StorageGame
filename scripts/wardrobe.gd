@@ -88,6 +88,8 @@ func setup(avatar: Node3D) -> void:
 func valid(slot: String, id: String) -> bool:
     if not CATALOG.has(slot):
         return false
+    if id == "none":
+        return true
     for item in CATALOG[slot]:
         if item["id"] == id:
             return id == "original" or variants.has(slot+id)
@@ -122,16 +124,17 @@ func original_visible(entry: Dictionary) -> bool:
 
 func apply() -> void:
     var pants: bool = selected["bottom"] == "trousers"
+    var skirt: bool = selected["bottom"] in ["original","uniform"]
     var hood: bool = selected["top"] == "hoodie"
     for key in variants:
         var node: MeshInstance3D = variants[key]
-        node.visible = (key == "top"+str(selected["top"]) or key == "bottom"+str(selected["bottom"])) and (key != "bottomuniform" or not hood) and (key != "tophoodie" or pants)
+        node.visible = (key == "top"+str(selected["top"]) or key == "bottom"+str(selected["bottom"])) and (key != "bottomuniform" or not hood) and (key != "tophoodie" or not skirt)
     if is_instance_valid(open_hoodie):
-        open_hoodie.visible = hood and not pants
+        open_hoodie.visible = hood and skirt
     if is_instance_valid(waist_lining):
-        waist_lining.visible = hood and not pants
+        waist_lining.visible = hood and skirt
     if is_instance_valid(waist_facing):
-        waist_facing.visible = hood and not pants
+        waist_facing.visible = hood and skirt
     show_original("top",selected["top"]=="original")
     show_original("bottom",selected["bottom"]=="original" and not hood)
     show_original("neck",selected["top"]!="hoodie")

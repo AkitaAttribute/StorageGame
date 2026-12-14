@@ -46,13 +46,16 @@ var camera_mouse_paused := false
 var visual_step_offset := 0.0
 var avatar_model: Node3D
 var wardrobe: Wardrobe
-var wardrobe_button: Button
-var wardrobe_panel: PanelContainer
-var wardrobe_buttons: Dictionary = {}
-var wardrobe_was_mouse_paused := false
-const HemCreator = preload("res://scripts/hem_creator.gd")
-var hem_creator: HemCreator
-var wardrobe_column: VBoxContainer
+const CharacterParts = preload("res://scripts/character_parts.gd")
+const CharacterCreator = preload("res://scripts/character_creator.gd")
+var character_parts: CharacterParts
+var creator: CharacterCreator
+var pause_button: Button
+var pause_panel: Control
+var pause_open := false
+var preview_transform: Transform3D
+var preview_active := false
+var hidden_hud: Dictionary = {}
 var avatar_base_y := 0.0
 var foot_offset := 0.0
 var movement_joystick: Control
@@ -92,6 +95,7 @@ var save_clock := 0.0
 var mobile := OS.get_name() == "Android"
 
 func _ready() -> void:
+    process_mode = Node.PROCESS_MODE_ALWAYS
     # The mounted patch, not the original APK's updater, owns update dialogs.
     preload("res://scripts/update_bridge.gd").attach(self)
     for pair in [["move_up", KEY_W], ["move_down", KEY_S], ["move_left", KEY_A], ["move_right", KEY_D], ["use", KEY_E], ["grab", KEY_G]]:
@@ -197,6 +201,7 @@ func start_game(data: Dictionary) -> void:
     menu.get_parent().queue_free()
     world = Node3D.new()
     world.name = "FacilityWorld"
+    world.process_mode = Node.PROCESS_MODE_PAUSABLE
     add_child(world)
     var env := WorldEnvironment.new()
     env.environment = Environment.new()
@@ -264,6 +269,8 @@ func start_game(data: Dictionary) -> void:
     wardrobe = Wardrobe.new()
     wardrobe.setup(avatar)
     wardrobe.restore(state.get("wardrobe", {}))
+    character_parts = CharacterParts.new()
+    character_parts.setup(avatar,wardrobe)
     # The original VRM 0.x model faces -Z, while the game uses +Z forward.
     avatar.rotation.y = PI
     var bounds := model_bounds(avatar)
@@ -304,6 +311,13 @@ func start_game(data: Dictionary) -> void:
         secondary_collision = SecondaryCollision.new()
         secondary_collision.setup(retargeter, visual, avatar_model)
         secondary_collision.set_outfit(str(wardrobe.selected["top"]), str(wardrobe.selected["bottom"]))
+        var calibration: Variant = state.get("hem_calibration",{})
+        if calibration is Dictionary:
+            for sector in calibration.get("sectors",[]):
+                if sector is Dictionary:
+                    secondary_collision.set_manual_hem_mm(int(sector.get("sector",0)),float(sector.get("requested_offset_mm",0.0)))
+            secondary_collision.set_manual_hem(bool(calibration.get("manual_enabled",false)))
+        character_parts.restore(state.get("character_parts",{}))
         natural_gait.skirt_half_width = secondary_collision.skirt_half_width
         var directional_donor := model(DIRECTIONAL_CHARACTER, visual)
         directional_donor.visible = false
@@ -487,7 +501,7 @@ func create_hud() -> void:
     prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     prompt.add_theme_font_size_override("font_size", 24)
     hud.add_child(prompt)
-    create_wardrobe_ui()
+    create_pause_ui()
     if not mobile:
         return
     var joystick := VirtualJoystick.new()
@@ -543,114 +557,124 @@ func create_hud() -> void:
     use_button.hide()
     hud.add_child(use_button)
 
-func create_wardrobe_ui() -> void:
-    wardrobe_button = Button.new()
-    wardrobe_button.text = "Wardrobe" if mobile else "Wardrobe (V)"
-    wardrobe_button.position = Vector2(18, 18)
-    wardrobe_button.custom_minimum_size = Vector2(190, 56)
-    wardrobe_button.add_theme_font_size_override("font_size", 23)
-    wardrobe_button.disabled = wardrobe == null or not wardrobe.ready
-    hud.add_child(wardrobe_button)
-    wardrobe_button.pressed.connect(toggle_wardrobe)
-    wardrobe_panel = PanelContainer.new()
-    wardrobe_panel.position = Vector2(18, 84)
-    wardrobe_panel.custom_minimum_size = Vector2(330, 0)
-    hud.add_child(wardrobe_panel)
-    var column := VBoxContainer.new()
-    column.add_theme_constant_override("separation", 7)
-    wardrobe_panel.add_child(column)
-    wardrobe_column = column
-    var creator_button := Button.new()
-    creator_button.text = "Character creator / hem"
-    creator_button.custom_minimum_size.y = 42
-    creator_button.disabled = secondary_collision == null or secondary_collision.hoodie_hem_drivers.size()!=28
-    creator_button.pressed.connect(open_hem_creator)
-    column.add_child(creator_button)
-    var title := Label.new()
-    title.text = "Character wardrobe"
-    title.add_theme_font_size_override("font_size", 25)
+func create_pause_ui() -> void:
+    if mobile:
+        pause_button=Button.new()
+        pause_button.text="☰"
+        pause_button.add_theme_font_size_override("font_size",32)
+        pause_button.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+        pause_button.offset_left=-82
+        pause_button.offset_right=-16
+        pause_button.offset_top=16
+        pause_button.offset_bottom=82
+        pause_button.pressed.connect(toggle_pause)
+        hud.add_child(pause_button)
+    pause_panel=Control.new()
+    pause_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    pause_panel.mouse_filter=Control.MOUSE_FILTER_STOP
+    hud.add_child(pause_panel)
+    var shade:=ColorRect.new()
+    shade.color=Color(.035,.045,.06,.94)
+    shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    pause_panel.add_child(shade)
+    var center:=CenterContainer.new()
+    center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    pause_panel.add_child(center)
+    var column:=VBoxContainer.new()
+    column.add_theme_constant_override("separation",14)
+    center.add_child(column)
+    var title:=Label.new()
+    title.text="Paused"
+    title.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+    title.add_theme_font_size_override("font_size",30)
     column.add_child(title)
-    for slot in ["top","bottom"]:
-        var heading := Label.new()
-        heading.text = "Tops" if slot == "top" else "Bottoms"
-        heading.add_theme_font_size_override("font_size", 21)
-        column.add_child(heading)
-        for item in Wardrobe.CATALOG[slot]:
-            var id := str(item["id"])
-            var choice := Button.new()
-            choice.text = str(item["label"])
-            choice.toggle_mode = true
-            choice.custom_minimum_size = Vector2(310, 44)
-            choice.add_theme_font_size_override("font_size", 20)
-            column.add_child(choice)
-            wardrobe_buttons[slot+id] = choice
-            choice.pressed.connect(choose_wardrobe.bind(slot,id))
-    var done := Button.new()
-    done.text = "Done"
-    done.custom_minimum_size.y = 48
-    column.add_child(done)
-    done.pressed.connect(toggle_wardrobe)
-    if secondary_collision != null:
-        hem_creator = HemCreator.new()
-        wardrobe_panel.add_child(hem_creator)
-        hem_creator.setup(secondary_collision,close_hem_creator,creator_choose_top)
-        hem_creator.hide()
-    wardrobe_panel.hide()
-    refresh_wardrobe_ui()
+    var resume:=Button.new()
+    resume.text="Resume"
+    resume.custom_minimum_size=Vector2(320,60)
+    resume.pressed.connect(toggle_pause)
+    column.add_child(resume)
+    var customize:=Button.new()
+    customize.text="Customize Character"
+    customize.custom_minimum_size=Vector2(320,60)
+    customize.disabled=wardrobe==null or not wardrobe.ready or secondary_collision==null
+    customize.pressed.connect(open_creator)
+    column.add_child(customize)
+    pause_panel.hide()
 
-func open_hem_creator() -> void:
-    if not is_instance_valid(hem_creator):
+func release_game_input() -> void:
+    camera_touch=-1
+    for action in ["move_up","move_down","move_left","move_right","grab","use"]:
+        Input.action_release(action)
+    if is_instance_valid(player):
+        player.velocity=Vector3.ZERO
+
+func toggle_pause() -> void:
+    if preview_active:
+        close_creator()
         return
-    if wardrobe.selected["bottom"] == "trousers":
-        choose_wardrobe("bottom","original")
-    choose_wardrobe("top","hoodie")
-    wardrobe_column.hide()
-    hem_creator.activate(str(wardrobe.selected["bottom"]))
-    hem_creator.show()
-
-func close_hem_creator() -> void:
-    if is_instance_valid(hem_creator):
-        hem_creator.hide()
-    wardrobe_column.show()
-
-func creator_choose_top(id: String) -> void:
-    choose_wardrobe("top",id)
-
-func hem_preview_active() -> bool:
-    return is_instance_valid(wardrobe_panel) and wardrobe_panel.visible and is_instance_valid(hem_creator) and hem_creator.visible
-
-func refresh_wardrobe_ui() -> void:
-    if wardrobe == null:
+    if not is_instance_valid(pause_panel):
         return
-    for slot in ["top","bottom"]:
-        for item in Wardrobe.CATALOG[slot]:
-            var id := str(item["id"])
-            var choice: Button = wardrobe_buttons[slot+id]
-            choice.set_pressed_no_signal(wardrobe.selected[slot] == id)
-            choice.disabled = not wardrobe.valid(slot,id)
-
-func choose_wardrobe(slot: String,id: String) -> void:
-    if wardrobe.choose(slot,id):
-        if secondary_collision != null:
-            secondary_collision.set_outfit(str(wardrobe.selected["top"]), str(wardrobe.selected["bottom"]))
-        refresh_wardrobe_ui()
-        save_game()
-
-func toggle_wardrobe() -> void:
-    if not is_instance_valid(wardrobe_panel) or wardrobe == null or not wardrobe.ready:
-        return
-    if wardrobe_panel.visible:
-        wardrobe_panel.hide()
-        camera_mouse_paused = wardrobe_was_mouse_paused
-        if not mobile and DisplayServer.get_name() != "headless":
-            Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if camera_mouse_paused else Input.MOUSE_MODE_CAPTURED
+    release_game_input()
+    pause_open=not pause_open
+    camera_mouse_paused=pause_open
+    if pause_open:
+        hidden_hud.clear()
+        for child in hud.get_children():
+            if child is Control and child!=pause_panel and child!=creator:
+                hidden_hud[child]=child.visible
+                child.hide()
+        pause_panel.show()
+        get_tree().paused=true
     else:
-        wardrobe_was_mouse_paused = camera_mouse_paused
-        wardrobe_panel.show()
-        camera_touch = -1
-        camera_mouse_paused = true
-        if not mobile and DisplayServer.get_name() != "headless":
-            Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+        pause_panel.hide()
+        get_tree().paused=false
+        for child in hidden_hud:
+            if is_instance_valid(child):
+                child.visible=hidden_hud[child]
+        hidden_hud.clear()
+    if not mobile and DisplayServer.get_name()!="headless":
+        Input.mouse_mode=Input.MOUSE_MODE_VISIBLE if pause_open else Input.MOUSE_MODE_CAPTURED
+
+func open_creator() -> void:
+    if not pause_open or preview_active or secondary_collision==null:
+        return
+    creator=CharacterCreator.new()
+    hud.add_child(creator)
+    creator.setup(character_parts,secondary_collision,wardrobe,choose_character_outfit,close_creator)
+    preview_transform=visual.transform
+    visual.reparent(creator.stage_root,false)
+    visual.transform=Transform3D.IDENTITY
+    preview_active=true
+    pause_panel.hide()
+
+func close_creator() -> void:
+    if not preview_active:
+        return
+    creator._flush_ring()
+    visual.reparent(player,false)
+    visual.transform=preview_transform
+    preview_active=false
+    creator.hide()
+    creator.queue_free()
+    creator=null
+    pause_panel.show()
+    release_game_input()
+    save_game()
+
+func choose_character_outfit(slot: String,id: String) -> void:
+    character_parts.clear_overrides()
+    if wardrobe.choose(slot,id):
+        secondary_collision.set_outfit(str(wardrobe.selected["top"]),str(wardrobe.selected["bottom"]))
+    character_parts.apply_all()
+
+func tick_creator(delta: float) -> void:
+    var moving: bool=creator.walking
+    var velocity:=Vector3(0,0,SPEED) if moving else Vector3.ZERO
+    animate_directional(delta,velocity,moving,"fwd")
+    var phase:=animator.current_animation_position/maxf(.001,animator.get_animation(gait_clip).length)
+    natural_gait.limit_torso(1.0 if moving else 0.0)
+    natural_gait.keep_arms_clear(delta,SPEED if moving else 0.0,false,"walk" if moving else "idle",phase)
+    secondary_collision.tick(delta,natural_gait,false)
 
 func orbit_camera(relative: Vector2) -> void:
     camera_yaw = wrapf(camera_yaw - relative.x * CAMERA_SENSITIVITY, -PI, PI)
@@ -659,19 +683,16 @@ func orbit_camera(relative: Vector2) -> void:
 func _input(event: InputEvent) -> void:
     if not is_instance_valid(player):
         return
-    if not mobile and event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_V:
-        toggle_wardrobe()
+    if not mobile and event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_ESCAPE:
+        toggle_pause()
         get_viewport().set_input_as_handled()
         return
-    if is_instance_valid(wardrobe_panel) and wardrobe_panel.visible:
-        if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_ESCAPE:
-            toggle_wardrobe()
-            get_viewport().set_input_as_handled()
+    if pause_open:
         return
     if mobile:
         if event is InputEventScreenTouch:
-            if event.pressed and is_instance_valid(wardrobe_button) and wardrobe_button.get_global_rect().has_point(event.position):
-                toggle_wardrobe()
+            if event.pressed and is_instance_valid(pause_button) and pause_button.get_global_rect().has_point(event.position):
+                toggle_pause()
                 get_viewport().set_input_as_handled()
                 return
             if not event.pressed:
@@ -695,23 +716,11 @@ func _input(event: InputEvent) -> void:
             orbit_camera(event.relative)
             get_viewport().set_input_as_handled()
         return
-    if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_ESCAPE:
-        camera_mouse_paused = not camera_mouse_paused
-        Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if camera_mouse_paused else Input.MOUSE_MODE_CAPTURED
-        get_viewport().set_input_as_handled()
-    elif event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+    if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
         orbit_camera(event.relative)
         get_viewport().set_input_as_handled()
 
 func update_camera(delta: float) -> void:
-    if hem_preview_active():
-        var focus := visual.global_position + Vector3.UP * 1.0
-        var pitch := deg_to_rad(hem_creator.tilt_deg)
-        var yaw := visual.global_rotation.y + deg_to_rad(hem_creator.orbit_deg)
-        var direction := Vector3(0.0,sin(pitch),cos(pitch)).rotated(Vector3.UP,yaw)
-        camera.position = focus + direction * hem_creator.zoom
-        camera.look_at(focus)
-        return
     var target := player.position + Vector3.UP * (CAMERA_TARGET_HEIGHT + visual_step_offset)
     if delta <= 0.0:
         camera_target = target
@@ -813,7 +822,12 @@ func try_step_up(body: CharacterBody3D, motion: Vector3) -> bool:
 func _physics_process(delta: float) -> void:
     if not is_instance_valid(player):
         return
-    var input := Vector2.ZERO if is_instance_valid(wardrobe_panel) and wardrobe_panel.visible else Input.get_vector("move_left", "move_right", "move_up", "move_down")
+    if preview_active:
+        tick_creator(delta)
+        return
+    if pause_open or get_tree().paused:
+        return
+    var input := Input.get_vector("move_left", "move_right", "move_up", "move_down")
     var direction := Vector3(input.x, 0, input.y).rotated(Vector3.UP, camera_yaw)
     # All joystick headings use the same shortest-arc turn. Ease translation
     # while making a large turn so the feet do not slide backward.
@@ -886,13 +900,8 @@ func _physics_process(delta: float) -> void:
         var displacement := player.position - previous_position
         var ground_speed := Vector2(displacement.x, displacement.z).length() / maxf(delta, 0.001)
         var moving := ground_speed > 0.08 and direction.length() > 0.05
-        var preview_walk := hem_preview_active() and hem_creator.walking
-        if preview_walk:
-            moving = true
         if avatar_ready:
             var animation_velocity := displacement / maxf(delta, 0.001)
-            if preview_walk:
-                animation_velocity = visual.global_transform.basis.z * SPEED
             # Explicit two-clip carrying locomotion. Never classify measured
             # diagonal velocity into a new animation on every physics tick.
             var requested_suffix := "bwd" if carrying and carry_backward else "fwd"
@@ -1083,11 +1092,15 @@ func save_game() -> bool:
         return true
     var p := player.position
     state["position"] = [p.x, p.y, p.z]
-    state["rotation"] = visual.rotation.y
+    state["rotation"] = preview_transform.basis.get_euler().y if preview_active else visual.rotation.y
     state["camera_yaw"] = camera_yaw
     state["camera_pitch"] = camera_pitch
     if wardrobe != null:
         state["wardrobe"] = wardrobe.selected.duplicate()
+    if character_parts != null:
+        state["character_parts"] = character_parts.profile()
+    if secondary_collision != null:
+        state["hem_calibration"] = secondary_collision.manual_hem_profile()
     if is_instance_valid(household) and household.placement_complete and household.items.size() == HouseholdProps.DEFINITIONS.size():
         state["props"] = household.snapshot()
         state["prop_layout"] = HouseholdProps.LAYOUT_VERSION
@@ -1106,8 +1119,7 @@ func _notification(what: int) -> void:
     if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
         save_game()
     if what == NOTIFICATION_WM_GO_BACK_REQUEST and is_instance_valid(player):
-        save_game()
-        get_tree().quit()
+        toggle_pause()
 
 func _smoke() -> void:
     var updater := get_node_or_null("PatchableUpdater")
@@ -1139,7 +1151,7 @@ func _smoke() -> void:
     secondary_collision.set_manual_hem_mm(0,-12.0)
     secondary_collision.set_manual_hem_mm(1,17.0)
     secondary_collision.solve_hoodie_hem(1.0,"idle")
-    var manual_data: Variant = JSON.parse_string(hem_creator.export_json())
+    var manual_data: Variant = JSON.parse_string(JSON.stringify(secondary_collision.manual_hem_profile()))
     if not manual_data is Dictionary or manual_data["sectors"].size()!=28 or not is_equal_approx(secondary_collision.hoodie_hem_offsets[0],-.012) or not is_equal_approx(secondary_collision.hoodie_hem_offsets[1],.017) or not is_equal_approx(secondary_collision.hoodie_hem_offsets[14],0.0):
         push_error("Hem creator failed signed local radius or JSON regression")
         get_tree().quit(1)
@@ -1154,6 +1166,47 @@ func _smoke() -> void:
     secondary_collision.set_outfit("original","original")
     secondary_collision.solve_hoodie_hem(1.0,"idle")
     print("WARDROBE_HEM_CREATOR_PASS")
+    # Pause, isolated stage, real part inventory, removal and JSON export.
+    toggle_pause()
+    open_creator()
+    if not preview_active or visual.get_parent()!=creator.stage_root or visual.get_world_3d()==world.get_world_3d() or not get_tree().paused:
+        push_error("Character creator is not isolated from gameplay")
+        get_tree().quit(1)
+        return
+    if character_parts.regions.get("Hair",[]).is_empty() or character_parts.regions.get("Shoes",[]).is_empty():
+        push_error("Character creator did not discover hair and shoe materials")
+        get_tree().quit(1)
+        return
+    choose_character_outfit("top","none")
+    choose_character_outfit("bottom","none")
+    if wardrobe.selected["top"]!="none" or wardrobe.selected["bottom"]!="none" or secondary_collision.skirt_enabled or secondary_collision.hoodie_enabled:
+        push_error("Character creator removal did not update outfit and collision")
+        get_tree().quit(1)
+        return
+    var hair_id: String=character_parts.regions["Hair"][0]
+    character_parts.config(hair_id)["hidden"]=true
+    character_parts.apply_part(hair_id)
+    var hair_entry: Dictionary=character_parts.entries[hair_id]
+    if hair_entry["node"].get_surface_override_material(hair_entry["surface"])!=wardrobe.hidden_material:
+        push_error("Character creator material removal failed")
+        get_tree().quit(1)
+        return
+    var exported: Variant=JSON.parse_string(creator.export_json())
+    if not exported is Dictionary or not exported["parts"].has(hair_id) or exported["outfit"]["top"]!="none":
+        push_error("Character creator JSON export lost part settings")
+        get_tree().quit(1)
+        return
+    character_parts.clear_overrides()
+    character_parts.settings.clear()
+    choose_character_outfit("top","original")
+    choose_character_outfit("bottom","original")
+    close_creator()
+    toggle_pause()
+    if get_tree().paused or visual.get_parent()!=player or preview_active:
+        push_error("Character creator failed to return to gameplay")
+        get_tree().quit(1)
+        return
+    print("CHARACTER_CREATOR_ISOLATION_PASS regions=",character_parts.regions.keys())
     # The visually preferred Build 40 hair solver uses exactly five
     # collision proxies and leaves a non-contacting point unchanged.
     var hair_volumes := secondary_collision.colliders("HAIR")
