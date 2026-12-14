@@ -85,3 +85,6 @@ text(await tools.mcp__GitHub__update_ref({
 ### Context budget and repeat feedback
 - User reports repeated maximum-length errors after only a few prompts. Keep tool-result excerpts narrowly targeted, preferably under 2,000 characters per file unless a larger section is essential; never repeat full source or logs in chat. Use one pinned snapshot and a single batched change set. Do not dump intermediate reasoning, patches, or repeated status reports. Retain concise technical handoff in WORKING_HISTORY.md. Chat context limits themselves cannot be disabled by repository instructions.
 - Preserve Build 93's improved arm motion; the remaining hoodie defect is the oversized exterior silhouette, not just torso coverage. Do not treat a zero-intersection test as visual acceptance. Keep the original skirt and existing coverage unless there is a demonstrated reason to change them.
+
+### CI log size
+Never print encoded images, binary payloads or full render files in workflow logs or chat. Keep visual verification images as artifacts. When retrieving logs, exclude render payload lines and cap individual line length before matching errors or printing excerpts.

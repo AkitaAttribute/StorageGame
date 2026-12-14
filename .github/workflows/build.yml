@@ -141,12 +141,7 @@ jobs:
           timeout 150s xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 godot --path . --resolution 960x540 -- --wardrobe-visual 2>&1 | tee /tmp/wardrobe-visual.log
           render_status=$?
           set -e
-          python3 - <<'PY'
-          import base64
-          from pathlib import Path
-          for p in sorted(Path("/tmp/storage-wardrobe-visual").glob("*.png")):
-              print("WARDROBE_RENDER",p.name,base64.b64encode(p.read_bytes()).decode())
-          PY
+          # Screenshots are uploaded as artifacts; never print base64 image data into CI logs.
           test "$render_status" -eq 0
           grep -F WARDROBE_VISUAL_PASS /tmp/wardrobe-visual.log
           test "$(grep -c '^WARDROBE_FACING_COVERAGE_PASS ' /tmp/wardrobe-visual.log)" -eq 24

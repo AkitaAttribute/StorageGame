@@ -493,7 +493,11 @@ def add_wardrobe(doc, raw_bin, cache):
                     # convex support plus worst-case stride allowances.
                     # Animated contact is handled by the hem drivers below.
                     skirt_radius=section_radius(skirt_tri,min(ny,skirt_waist-.002),ux,uz) if ny<skirt_waist+.018 else 0.
-                    skirt_clearance=skirt_radius+.004 if skirt_radius>0. else 0.
+                    # Allow the short hem chords to span nearby pleat
+                    # peaks at rest, but do not bake stride expansion.
+                    # outer already includes a 12 mm support margin;
+                    # retain only 4 mm of it around the rest section.
+                    skirt_clearance=max(skirt_radius+.004 if skirt_radius>0. else 0.,max(0.,outer-.008))
                     target=max(skirt_clearance,skin+.009,uniform+.005,.045)
                     nr=radius+(target-radius)*amount
                     if ny<skirt_waist+.018:
