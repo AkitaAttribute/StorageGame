@@ -46,6 +46,21 @@ var button: Button
 var mobile := false
 var desired_position := Vector3.ZERO
 var placement_complete := false
+var generated_definitions: Array[Dictionary] = []
+
+func configure_generated(definitions: Array[Dictionary]) -> void:
+    generated_definitions = definitions.duplicate(true)
+
+func active_definitions() -> Array[Dictionary]:
+    var result: Array[Dictionary] = []
+    for entry in DEFINITIONS:
+        result.append(entry)
+    for entry in generated_definitions:
+        result.append(entry)
+    return result
+
+func definition_count() -> int:
+    return DEFINITIONS.size() + generated_definitions.size()
 
 class Crosshair:
     extends Control
@@ -158,6 +173,20 @@ func build_item(definition: Dictionary) -> RigidBody3D:
             body.queue_free()
             return null
         model_root.add_child(scene.instantiate())
+    if str(definition["id"]).begins_with("generated_"):
+        # Godot GL Compatibility has limited metallic environment reflection.
+        # Preserve every authored PBR texture/color, while retaining readable
+        # metal surfaces in the actual Android/Windows game renderer.
+        for child in model_root.find_children("*", "MeshInstance3D", true, false):
+            var mesh_node := child as MeshInstance3D
+            if mesh_node.mesh == null:
+                continue
+            for surface in range(mesh_node.mesh.get_surface_count()):
+                var source_material := mesh_node.mesh.surface_get_material(surface) as StandardMaterial3D
+                if source_material != null and source_material.metallic > 0.5:
+                    var readable := source_material.duplicate() as StandardMaterial3D
+                    readable.metallic = minf(readable.metallic, 0.42)
+                    mesh_node.set_surface_override_material(surface, readable)
     var bounds := mesh_bounds(art)
     if bounds.size.y <= 0.0001:
         body.queue_free()
@@ -198,6 +227,7 @@ func build_item(definition: Dictionary) -> RigidBody3D:
         body.queue_free()
         return null
     body.set_meta("dimensions", dimensions)
+    body.set_meta("clearance", float(definition.get("clearance", 0.0)))
     body.set_meta("prop_id", definition["id"])
     return body
 
@@ -217,11 +247,11 @@ func ground_at(point: Vector3, body: RigidBody3D, dimensions: Vector3) -> float:
         highest = maxf(highest, y)
     return highest if highest - lowest < 0.055 else INF
 
-func clear_at(body: RigidBody3D, position: Vector3, basis: Basis = Basis.IDENTITY) -> bool:
+func clear_at(body: RigidBody3D, position: Vector3, basis: Basis = Basis.IDENTITY, clearance: float = 0.0) -> bool:
     var query := PhysicsShapeQueryParameters3D.new()
     var box := BoxShape3D.new()
     var dimensions: Vector3 = body.get_meta("dimensions")
-    box.size = dimensions + Vector3(0.06, 0, 0.06)
+    box.size = dimensions + Vector3(0.06 + clearance * 2.0, 0, 0.06 + clearance * 2.0)
     query.shape = box
     query.transform = Transform3D(basis, position)
     query.collision_mask = WORLD_MASK
@@ -278,10 +308,14 @@ func valid_world_position(at: Vector3) -> bool:
 
 func find_floor_position(body: RigidBody3D, candidates: Array[Vector3], occupied: Array[AABB]) -> Vector3:
     var dimensions: Vector3 = body.get_meta("dimensions")
+    var clearance := float(body.get_meta("clearance", 0.0))
     for require_visible in [true, false]:
         for point in candidates:
             var y := ground_at(point, body, dimensions)
             if not is_finite(y):
+                continue
+            # Do not place full-height generated furniture on a fence or rail.
+            if clearance >= 1.0 and y > 0.35:
                 continue
             var at := Vector3(point.x, y + dimensions.y * 0.5 + 0.025, point.z)
             if not valid_world_position(at):
@@ -291,10 +325,10 @@ func find_floor_position(body: RigidBody3D, candidates: Array[Vector3], occupied
             var bounds := AABB(at - dimensions * 0.5, dimensions)
             var overlap := false
             for prior in occupied:
-                if bounds.grow(0.22).intersects(prior):
+                if bounds.grow(maxf(0.22, clearance)).intersects(prior):
                     overlap = true
                     break
-            if not overlap and clear_at(body, at):
+            if not overlap and clear_at(body, at, Basis.IDENTITY, clearance):
                 return at
     return Vector3.INF
 
@@ -322,7 +356,7 @@ func spawn_items(saved: Dictionary, layout: int = 0) -> void:
     await get_tree().physics_frame
     var occupied: Array[AABB] = []
     var candidates := floor_candidates()
-    for definition in DEFINITIONS:
+    for definition in active_definitions():
         var body := build_item(definition)
         if body == null:
             push_error("Could not build household prop " + str(definition["id"]))
@@ -348,12 +382,13 @@ func spawn_items(saved: Dictionary, layout: int = 0) -> void:
                 if valid_world_position(at) and angles.is_finite():
                     var restored_bounds := Transform3D(Basis.from_euler(angles), at) * AABB(-dimensions * 0.5, dimensions)
                     var overlap := false
+                    var clearance := float(body.get_meta("clearance", 0.0)) if not bool(record.get("moved", false)) else 0.0
                     for prior in occupied:
-                        if restored_bounds.grow(0.02).intersects(prior):
+                        if restored_bounds.grow(maxf(0.02, clearance)).intersects(prior):
                             overlap = true
                             break
                     var restored_pose := Transform3D(Basis.from_euler(angles), at)
-                    if (not overlap or inside_open_container(body, restored_pose)) and clear_at(body, at, restored_pose.basis):
+                    if (not overlap or inside_open_container(body, restored_pose)) and clear_at(body, at, restored_pose.basis, clearance):
                         body.position = at
                         body.rotation = angles
                         occupied.append(restored_bounds)

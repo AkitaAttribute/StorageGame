@@ -7,6 +7,7 @@ const CHARACTER := "res://assets/locomotion.glb"
 const AVATAR := "res://assets/shino.glb"
 const HumanoidRetarget = preload("res://scripts/humanoid_retarget.gd")
 const HouseholdProps = preload("res://scripts/household_props.gd")
+const GeneratedAssets = preload("res://scripts/generated_asset_registry.gd")
 const NaturalGait = preload("res://scripts/natural_gait.gd")
 const SecondaryCollision = preload("res://scripts/secondary_collision.gd")
 const Wardrobe = preload("res://scripts/wardrobe.gd")
@@ -72,6 +73,16 @@ var stepped_last_frame := false
 var reference_unit_height := 2.4
 var rollup_unit: Node3D
 var household: HouseholdProps
+var generated_definitions: Array[Dictionary] = []
+var changed_generated: Array[String] = []
+var prepared_assets := {}
+var assets_ready := false
+var asset_prepare_started := false
+var asset_update_blocked := false
+var asset_loading_overlay: Control
+var asset_status: Label
+var asset_progress: ProgressBar
+var menu_start_buttons: Array[Button] = []
 var natural_gait: NaturalGait
 var secondary_collision: SecondaryCollision
 var directional_animator: AnimationPlayer
@@ -106,7 +117,8 @@ var mobile := OS.get_name() == "Android"
 func _ready() -> void:
     process_mode = Node.PROCESS_MODE_ALWAYS
     # The mounted patch, not the original APK's updater, owns update dialogs.
-    preload("res://scripts/update_bridge.gd").attach(self)
+    var startup_updater: Node = preload("res://scripts/update_bridge.gd").attach(self)
+    startup_updater.connect("startup_check_finished", Callable(self, "_on_startup_update_result"))
     for pair in [["move_up", KEY_W], ["move_down", KEY_S], ["move_left", KEY_A], ["move_right", KEY_D], ["use", KEY_E], ["grab", KEY_G]]:
         var action := StringName(pair[0])
         if not InputMap.has_action(action):
@@ -140,6 +152,8 @@ func show_menu() -> void:
     var new_button := Button.new()
     new_button.text = "New Game"
     new_button.custom_minimum_size = Vector2(280, 64)
+    new_button.disabled = true
+    menu_start_buttons.append(new_button)
     new_button.add_theme_font_size_override("font_size", 26)
     column.add_child(new_button)
     new_button.pressed.connect(func(): start_game(Saves.new_slot()))
@@ -147,7 +161,8 @@ func show_menu() -> void:
     continue_button.text = "Continue"
     continue_button.custom_minimum_size = Vector2(280, 64)
     continue_button.add_theme_font_size_override("font_size", 26)
-    continue_button.disabled = Saves.latest().is_empty()
+    continue_button.disabled = true
+    menu_start_buttons.append(continue_button)
     column.add_child(continue_button)
     continue_button.pressed.connect(func():
         var saved := Saves.latest()
@@ -166,6 +181,128 @@ func show_menu() -> void:
             check_button.custom_minimum_size = Vector2(280,56)
             check_button.pressed.connect(func(): updater.call("check_now"))
             column.add_child(check_button)
+
+    # Full-screen, input-blocking loading presentation. It is visible before
+    # the first frame, while update negotiation is still outstanding.
+    asset_loading_overlay = Control.new()
+    asset_loading_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+    asset_loading_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    menu.add_child(asset_loading_overlay)
+    var cover := ColorRect.new()
+    cover.color = Color(0.055, 0.075, 0.095)
+    cover.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    asset_loading_overlay.add_child(cover)
+    var loader_center := CenterContainer.new()
+    loader_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    loader_center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    asset_loading_overlay.add_child(loader_center)
+    var loader_column := VBoxContainer.new()
+    loader_column.custom_minimum_size = Vector2(420, 120)
+    loader_column.add_theme_constant_override("separation", 18)
+    loader_center.add_child(loader_column)
+    asset_status = Label.new()
+    asset_status.text = "Checking for updates..."
+    asset_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    asset_status.add_theme_font_size_override("font_size", 24)
+    loader_column.add_child(asset_status)
+    asset_progress = ProgressBar.new()
+    asset_progress.custom_minimum_size = Vector2(420, 30)
+    asset_progress.max_value = 100.0
+    asset_progress.value = 0.0
+    loader_column.add_child(asset_progress)
+    var retry := Button.new()
+    retry.text = "Check for updates again"
+    retry.custom_minimum_size = Vector2(280, 52)
+    retry.pressed.connect(func():
+        var active_updater := get_node_or_null("PatchableUpdater")
+        if active_updater != null:
+            active_updater.call("check_now")
+    )
+    loader_column.add_child(retry)
+    retry.hide()
+    retry.name = "RetryUpdate"
+    # Keep the retry button hidden until a newer build blocks preparation.
+
+func _on_startup_update_result(update_available: bool) -> void:
+    if asset_prepare_started or assets_ready or asset_update_blocked:
+        return
+    if not GeneratedAssets.should_prepare(update_available):
+        asset_update_blocked = true
+        asset_status.text = "A newer update is available. Install it before asset preparation."
+        asset_progress.value = 0
+        var retry := asset_loading_overlay.find_child("RetryUpdate", true, false) as Button
+        if retry != null:
+            retry.show()
+        return
+    asset_prepare_started = true
+    call_deferred("_prepare_startup_assets")
+
+func _asset_load_failed(message: String) -> void:
+    asset_status.text = message
+    asset_progress.value = 0.0
+    push_error("Asset preparation failed: " + message)
+
+func _prepare_startup_assets() -> void:
+    var manifest := GeneratedAssets.read_manifest()
+    if manifest.is_empty():
+        _asset_load_failed("Missing generated asset manifest. Run tools/generate_assets.py.")
+        return
+    var definitions: Array[Dictionary] = GeneratedAssets.valid_assets(manifest)
+    var expected: Variant = manifest.get("assets", [])
+    if not expected is Array or definitions.size() != expected.size():
+        _asset_load_failed("A generated model is missing or has invalid metadata.")
+        return
+    var changed := GeneratedAssets.reconcile_cache(definitions)
+    var paths: Array[String] = [
+        FACILITY, UNIT, CHARACTER, AVATAR, DIRECTIONAL_CHARACTER,
+        "res://assets/prop_fridge.glb", "res://assets/prop_desk.glb",
+        "res://assets/prop_screwdriver.glb", "res://assets/prop_boombox.glb"
+    ]
+    for definition in definitions:
+        paths.append(str(definition["asset"]))
+    asset_status.text = "Preparing models..."
+    await get_tree().process_frame
+    for index in range(paths.size()):
+        var path := paths[index]
+        asset_status.text = "Preparing models (%d/%d): %s" % [index + 1, paths.size(), path.get_file()]
+        var request_error := ResourceLoader.load_threaded_request(path, "PackedScene")
+        if request_error != OK:
+            _asset_load_failed("Could not start loading " + path.get_file())
+            return
+        var load_status := ResourceLoader.load_threaded_get_status(path)
+        while load_status == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+            await get_tree().process_frame
+            load_status = ResourceLoader.load_threaded_get_status(path)
+        if load_status != ResourceLoader.THREAD_LOAD_LOADED:
+            _asset_load_failed("Could not load " + path.get_file())
+            return
+        var loaded := ResourceLoader.load_threaded_get(path)
+        if not loaded is PackedScene:
+            _asset_load_failed("Invalid model " + path.get_file())
+            return
+        prepared_assets[path] = loaded
+        asset_progress.value = 100.0 * float(index + 1) / float(paths.size())
+        await get_tree().process_frame
+    if not GeneratedAssets.save_registry(definitions):
+        _asset_load_failed("Could not persist generated asset versions.")
+        return
+    generated_definitions = definitions
+    changed_generated = changed
+    assets_ready = true
+    asset_status.text = "Models prepared."
+    asset_loading_overlay.hide()
+    for start_button in menu_start_buttons:
+        start_button.disabled = start_button.text == "Continue" and Saves.latest().is_empty()
+    print("ASSET_PREPARATION_PASS ", generated_definitions.size(), " generated models")
+
+func _wait_for_startup_assets() -> bool:
+    if not asset_prepare_started:
+        _on_startup_update_result(false)
+    var attempts := 0
+    while not assets_ready and attempts < 600:
+        await get_tree().process_frame
+        attempts += 1
+    return assets_ready
 
 func model(path: String, parent: Node3D) -> Node3D:
     var scene := load(path) as PackedScene
@@ -200,13 +337,16 @@ func named_animation(ap: AnimationPlayer, needle: String) -> StringName:
     return &""
 
 func start_game(data: Dictionary) -> void:
-    if is_instance_valid(world):
+    if is_instance_valid(world) or not assets_ready:
         return
     for path in [FACILITY, UNIT, CHARACTER, AVATAR, DIRECTIONAL_CHARACTER, "res://assets/prop_fridge.glb", "res://assets/prop_desk.glb", "res://assets/prop_screwdriver.glb", "res://assets/prop_boombox.glb"]:
         if not (ResourceLoader.load(path) is PackedScene):
             OS.alert("Run python tools/fetch_assets.py and import the project first.", "Missing model assets")
             return
-    state = data.duplicate(true)
+    var base_ids: Array[String] = []
+    for base_definition in HouseholdProps.DEFINITIONS:
+        base_ids.append(str(base_definition["id"]))
+    state = GeneratedAssets.filter_save(data, generated_definitions, changed_generated, base_ids)
     menu.get_parent().queue_free()
     world = Node3D.new()
     world.name = "FacilityWorld"
@@ -371,6 +511,7 @@ func start_game(data: Dictionary) -> void:
     household.name = "HouseholdProps"
     world.add_child(household)
     household.setup(player, camera, hud, mobile)
+    household.configure_generated(generated_definitions)
     household.spawn_items(state.get("props", {}), int(state.get("prop_layout", 0)))
     if not mobile and DisplayServer.get_name() != "headless":
         Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -1341,7 +1482,8 @@ func save_game() -> bool:
         state["character_parts"] = character_parts.profile()
     if secondary_collision != null:
         state["hem_calibration"] = secondary_collision.manual_hem_profile()
-    if is_instance_valid(household) and household.placement_complete and household.items.size() == HouseholdProps.DEFINITIONS.size():
+    state["generated_versions"] = GeneratedAssets.versions(generated_definitions)
+    if is_instance_valid(household) and household.placement_complete and household.items.size() == household.definition_count():
         state["props"] = household.snapshot()
         state["prop_layout"] = HouseholdProps.LAYOUT_VERSION
     if not Saves.write_slot(state):
@@ -1371,6 +1513,10 @@ func _smoke() -> void:
     var bootstrap := get_tree().root.get_node_or_null("UpdateManager")
     if updater == null or bootstrap == null or int(updater.get("_current_build")) < int(bootstrap.get("_current_build")):
         push_error("Patchable updater bridge did not preserve active build")
+        get_tree().quit(1)
+        return
+    if not await _wait_for_startup_assets():
+        push_error("Startup asset preparation did not complete")
         get_tree().quit(1)
         return
     var initial := Saves.new_slot()
@@ -1841,10 +1987,30 @@ func _smoke() -> void:
     while not household.placement_complete and prop_wait < 120:
         await get_tree().physics_frame
         prop_wait += 1
-    if household.items.size() != HouseholdProps.DEFINITIONS.size():
+    if household.items.size() != household.definition_count():
         push_error("Household prop placement failed")
         get_tree().quit(1)
         return
+    var generated_refrigerator := household.get_node_or_null("generated_refrigerator_00") as RigidBody3D
+    if generated_refrigerator == null or generated_refrigerator.get_meta("clearance", 0.0) < 1.0:
+        push_error("The generated refrigerator was not placed with the one-metre policy")
+        get_tree().quit(1)
+        return
+    var generated_dims: Vector3 = generated_refrigerator.get_meta("dimensions")
+    var expanded := AABB(generated_refrigerator.global_position - generated_dims * 0.5, generated_dims).grow(1.0)
+    for other in household.items:
+        if other == generated_refrigerator:
+            continue
+        var other_dims: Vector3 = other.get_meta("dimensions")
+        if expanded.intersects(AABB(other.global_position - other_dims * 0.5, other_dims)):
+            push_error("Generated refrigerator is within one metre of another prop")
+            get_tree().quit(1)
+            return
+    if not household.clear_at(generated_refrigerator, generated_refrigerator.global_position, Basis.IDENTITY, 1.0):
+        push_error("Generated refrigerator lacks one metre of static clearance")
+        get_tree().quit(1)
+        return
+    print("GENERATED_REFRIGERATOR_CLEARANCE_PASS")
     # Untouched items must actually remain at the placed floor locations,
     # not merely exist at the instant the initialization test runs.
     if natural_gait.feet.size() != 2:
@@ -2362,6 +2528,10 @@ func _smoke() -> void:
 
 # Real rendered pose capture, separate from headless smoke tests.
 func _wardrobe_visual() -> void:
+    if not await _wait_for_startup_assets():
+        push_error("Visual test asset preparation did not complete")
+        get_tree().quit(1)
+        return
     start_game(Saves.new_slot())
     await get_tree().process_frame
     if not avatar_ready or wardrobe == null or not wardrobe.ready:

@@ -1,8 +1,24 @@
 # StorageGame — Working history
 
-Last updated: 2026-11-28.
+Last updated: 2026-12-21.
 
 This is the chronological technical handoff and development record. Follow [CHATGPT_README.md](CHATGPT_README.md) for mandatory standing instructions. Earlier sections describe historical states, not current priorities; verify the current branch and latest published release. Preserve the chronological record rather than rewriting past results.
+
+## 2026-12-21 — Repeatable detailed refrigerator, startup preparation and generated-asset registry
+
+Reintroduced the user's newly approved full-detail refrigerator using its
+original Python mesh and PBR texture source, not the previous replacement
+model. The original standalone GLB and CI-generated GLB were verified locally
+byte-for-byte identical (SHA-256 d1d21fd294534923e636806c4ac2144ce39ae11093edd2bdce91cf254cbf65b7).
+CI pins Python dependencies, generates the model from an existing generator,
+validates the source hash, and removes stale generated GLBs when their generator
+is deleted. Added a versioned generated-asset registry, save-key cleanup,
+startup loader after update negotiation, and one-metre generated prop clearance.
+The update dialog blocks generation when a new build is available. Added
+Python and Godot smoke checks. Last prior run 50775650673 failed a pre-existing
+hoodie-contact performance budget (2.63 ms mean / 15.26 ms peak) despite the
+same source tree as a previously passing build. Do not weaken the performance test.
+New push/build: unverified until GitHub Actions reaches a terminal state.
 
 ## Historical baseline: Build 49 failure and resting arm quality
 

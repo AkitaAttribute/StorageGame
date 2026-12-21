@@ -1,4 +1,5 @@
 extends Node
+signal startup_check_finished(update_available: bool)
 ## Patchable updater UI and installation logic. Instantiated only after the
 ## startup bootstrap has mounted the selected resource pack.
 
@@ -29,6 +30,13 @@ var _manifest_retries := 0
 var _manual_check := false
 var _manifest_check_active := false
 var _last_manifest_build := 0
+var _startup_result_sent := false
+
+func _report_startup_check(update_available: bool) -> void:
+    if _startup_result_sent:
+        return
+    _startup_result_sent = true
+    startup_check_finished.emit(update_available)
 
 # The caller obtains the effective build from the already-mounted bootstrap.
 func configure(build: int) -> void:
@@ -36,8 +44,10 @@ func configure(build: int) -> void:
 
 func _ready() -> void:
     if Engine.is_editor_hint() or DisplayServer.get_name() == "headless":
+        call_deferred("_report_startup_check", false)
         return
     if OS.get_name() != "Windows" and OS.get_name() != "Android":
+        call_deferred("_report_startup_check", false)
         return
 
     _manifest_http = HTTPRequest.new()
@@ -124,6 +134,7 @@ func _on_manifest_received(result: int, response_code: int, _headers: PackedStri
         _show_notice("Update server returned an invalid build number.")
         return
     if build <= _current_build:
+        _report_startup_check(false)
         if manual:
             _show_notice("Installed build: %d.\nPublished build: %d.\nNo newer update found." % [_current_build, build])
         return
@@ -148,6 +159,7 @@ func _on_manifest_received(result: int, response_code: int, _headers: PackedStri
     _pending_url = url
     _pending_sha256 = sha
     _pending_size = size
+    _report_startup_check(true)
     _download_dialog.dialog_text = "preview build %d is available.\nInstalled build: %d.\n\nDownload and install this update?\nThe game will close or restart automatically after success." % [build, _current_build]
     _download_dialog.popup_centered(Vector2i(570, 270))
 
@@ -317,6 +329,7 @@ func _finish_successful_install() -> void:
     get_tree().quit(0)
 
 func _show_notice(message: String) -> void:
+    _report_startup_check(false)
     push_warning("Storage Game updater: " + message)
     _notice_dialog.title = "Storage Game Update"
     _notice_dialog.get_ok_button().show()

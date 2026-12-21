@@ -69,8 +69,21 @@ jobs:
         with:
           node-version: "22"
 
+      - name: Set up Python for repeatable generated assets
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
       - name: Fetch licensed game assets
         run: python3 tools/fetch_assets.py
+
+      - name: Generate and validate versioned local models
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m pip install --disable-pip-version-check -r tools/requirements-assets.txt
+          python3 tools/generate_assets.py
+          python3 -m unittest discover -s tools/tests -p "test_*.py"
 
       - name: Import and compile project
         shell: bash
@@ -81,6 +94,15 @@ jobs:
             echo "Godot reported script or shader compilation errors during import."
             exit 1
           fi
+
+      - name: Generated assets registry smoke test
+        shell: bash
+        run: |
+          set -euo pipefail
+          export XDG_DATA_HOME="$(mktemp -d)"
+          timeout 30s godot --headless --path . --script res://tools/generated_asset_smoke.gd 2>&1 | tee /tmp/generated-asset-smoke.log
+          grep -F GENERATED_ASSET_SMOKE_PASS /tmp/generated-asset-smoke.log
+          if grep -E "SCRIPT ERROR:|Parse Error:|Compile Error:|ERROR:" /tmp/generated-asset-smoke.log; then exit 1; fi
 
       - name: Runtime smoke test
         shell: bash
