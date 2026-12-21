@@ -130,6 +130,8 @@ func setup(p: Parts, collision: RefCounted, clothes: RefCounted, on_outfit: Call
     _label(options,"Region")
     region_picker=OptionButton.new()
     var names: Array=parts.regions.keys()
+    if not names.has("Headwear"):
+        names.append("Headwear")
     names.sort()
     for name in names:
         region_picker.add_item(str(name))
@@ -238,13 +240,14 @@ func _region_changed(_index: int) -> void:
     syncing=true
     var region := _region()
     outfit_picker.clear()
-    if region in ["Tops","Bottoms"]:
-        var slot := "top" if region=="Tops" else "bottom"
+    if region in ["Tops","Bottoms","Headwear"]:
+        var slot := "hat" if region=="Headwear" else ("top" if region=="Tops" else "bottom")
         for item in wardrobe.CATALOG[slot]:
             outfit_picker.add_item(item["label"])
             outfit_picker.set_item_metadata(outfit_picker.item_count-1,item["id"])
-        outfit_picker.add_item("None")
-        outfit_picker.set_item_metadata(outfit_picker.item_count-1,"none")
+        if slot != "hat":
+            outfit_picker.add_item("None")
+            outfit_picker.set_item_metadata(outfit_picker.item_count-1,"none")
         for i in range(outfit_picker.item_count):
             if outfit_picker.get_item_metadata(i)==wardrobe.selected[slot]:
                 outfit_picker.select(i)
@@ -264,8 +267,9 @@ func _outfit_changed(index: int) -> void:
         return
     _flush_ring()
     var region := _region()
-    if region in ["Tops","Bottoms"]:
-        choose_outfit.call("top" if region=="Tops" else "bottom",str(outfit_picker.get_item_metadata(index)))
+    if region in ["Tops","Bottoms","Headwear"]:
+        var slot := "hat" if region=="Headwear" else ("top" if region=="Tops" else "bottom")
+        choose_outfit.call(slot,str(outfit_picker.get_item_metadata(index)))
     else:
         for id in parts.regions.get(region,[]):
             parts.config(id)["hidden"]=index==1

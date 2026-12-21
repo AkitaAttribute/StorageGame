@@ -277,7 +277,6 @@ func start_game(data: Dictionary) -> void:
     avatar_model = avatar
     wardrobe = Wardrobe.new()
     wardrobe.setup(avatar)
-    wardrobe.restore(state.get("wardrobe", {}))
     character_parts = CharacterParts.new()
     character_parts.setup(avatar,wardrobe)
     # The original VRM 0.x model faces -Z, while the game uses +Z forward.
@@ -288,6 +287,8 @@ func start_game(data: Dictionary) -> void:
         avatar.scale = Vector3.ONE * factor
         avatar.position.y = -bounds.position.y * factor
     avatar_base_y = avatar.position.y
+    wardrobe.setup_headwear(avatar)
+    wardrobe.restore(state.get("wardrobe", {}))
     retargeter = HumanoidRetarget.new()
     avatar_ready = retargeter.setup(donor, avatar, visual)
     donor.visible = not avatar_ready
@@ -1388,6 +1389,16 @@ func _smoke() -> void:
         push_error("Directional animation or hair rig failed to initialize")
         get_tree().quit(1)
         return
+    if not wardrobe.choose("hat","witch_hat") or not is_instance_valid(wardrobe.headwear) or not wardrobe.headwear.visible or not wardrobe.consistent():
+        push_error("HEADWEAR_ATTACHMENT_FAIL")
+        get_tree().quit(1)
+        return
+    wardrobe.choose("hat","none")
+    if wardrobe.headwear.visible:
+        push_error("HEADWEAR_REMOVE_FAIL")
+        get_tree().quit(1)
+        return
+    print("HEADWEAR_ATTACHMENT_PASS")
     # Verify the calibration uses the real hem driver and round-trips JSON,
     # without affecting the existing automatic garment regression cases.
     secondary_collision.set_outfit("hoodie","original")
@@ -1851,6 +1862,27 @@ func _smoke() -> void:
         push_error("Gait foot contacts missing")
         get_tree().quit(1)
         return
+    # The new props need at least one metre between their collision bounds
+    # and other objects. Also check static-world clearance with physics.
+    for candidate in household.items:
+        var key := str(candidate.get_meta("prop_id",""))
+        if key not in ["custom_fridge_00","pocket_watch_00","witch_hat_00"]:
+            continue
+        if not household.clear_at(candidate,candidate.global_position,candidate.global_basis,1.0):
+            push_error("CUSTOM_ASSET_CLEARANCE_FAIL " + key)
+            get_tree().quit(1)
+            return
+        var dims: Vector3 = candidate.get_meta("dimensions")
+        for other in household.items:
+            if other == candidate:
+                continue
+            var other_dimensions: Vector3 = other.get_meta("dimensions")
+            var bounds := AABB(candidate.global_position-dims*0.5,dims).grow(1.0)
+            if bounds.intersects(AABB(other.global_position-other_dimensions*0.5,other_dimensions)):
+                push_error("CUSTOM_ASSET_NEIGHBOR_FAIL " + key)
+                get_tree().quit(1)
+                return
+    print("CUSTOM_ASSET_CLEARANCE_PASS")
     var initial_prop_positions: Array[Vector3] = []
     for item in household.items:
         initial_prop_positions.append(item.global_position)
