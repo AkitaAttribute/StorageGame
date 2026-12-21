@@ -72,11 +72,6 @@ jobs:
       - name: Fetch licensed game assets
         run: python3 tools/fetch_assets.py
 
-      - name: Rebuild custom 3D models
-        run: |
-          python3 -m pip install --user numpy pillow scipy trimesh
-          python3 tools/generate_custom_assets.py
-
       - name: Import and compile project
         shell: bash
         run: |

@@ -29,9 +29,6 @@ const DEFINITIONS := [
     {"id": "desk_00", "asset": "res://assets/prop_desk.glb", "height": 0.78, "mass": 22.0},
     {"id": "screwdriver_00", "asset": "res://assets/prop_screwdriver.glb", "length": 0.28, "mass": 0.18},
     {"id": "boombox_00", "asset": "res://assets/prop_boombox.glb", "height": 0.30, "mass": 3.0},
-    {"id": "custom_fridge_00", "asset": "res://assets/custom_fridge.glb", "height": 1.83, "mass": 65.0, "upright_z": true, "clearance": 1.0},
-    {"id": "pocket_watch_00", "asset": "res://assets/custom_pocket_watch.glb", "height": 0.23, "mass": 0.15, "clearance": 1.0},
-    {"id": "witch_hat_00", "asset": "res://assets/custom_witch_hat.glb", "height": 0.38, "mass": 0.20, "clearance": 1.0},
 ]
 var player: CharacterBody3D
 var camera: Camera3D
@@ -161,8 +158,6 @@ func build_item(definition: Dictionary) -> RigidBody3D:
             body.queue_free()
             return null
         model_root.add_child(scene.instantiate())
-        if bool(definition.get("upright_z",false)):
-            model_root.rotation.x = -PI * 0.5
     var bounds := mesh_bounds(art)
     if bounds.size.y <= 0.0001:
         body.queue_free()
@@ -222,11 +217,11 @@ func ground_at(point: Vector3, body: RigidBody3D, dimensions: Vector3) -> float:
         highest = maxf(highest, y)
     return highest if highest - lowest < 0.055 else INF
 
-func clear_at(body: RigidBody3D, position: Vector3, basis: Basis = Basis.IDENTITY, margin: float = 0.03) -> bool:
+func clear_at(body: RigidBody3D, position: Vector3, basis: Basis = Basis.IDENTITY) -> bool:
     var query := PhysicsShapeQueryParameters3D.new()
     var box := BoxShape3D.new()
     var dimensions: Vector3 = body.get_meta("dimensions")
-    box.size = dimensions + Vector3(2.0 * margin, 0, 2.0 * margin)
+    box.size = dimensions + Vector3(0.06, 0, 0.06)
     query.shape = box
     query.transform = Transform3D(basis, position)
     query.collision_mask = WORLD_MASK
@@ -281,30 +276,26 @@ func floor_candidates() -> Array[Vector3]:
 func valid_world_position(at: Vector3) -> bool:
     return at.is_finite() and absf(at.x) < PLAYABLE_LIMIT and absf(at.z) < PLAYABLE_LIMIT and at.y >= -0.10 and at.y < MAX_PROP_HEIGHT
 
-func find_floor_position(body: RigidBody3D, candidates: Array[Vector3], occupied: Array[AABB], clearance: float = 0.22) -> Vector3:
+func find_floor_position(body: RigidBody3D, candidates: Array[Vector3], occupied: Array[AABB]) -> Vector3:
     var dimensions: Vector3 = body.get_meta("dimensions")
-    var margins: Array[float] = [clearance]
-    if clearance >= 1.0:
-        margins.insert(0,clearance + 0.5)
-    for margin in margins:
-        for require_visible in [true, false]:
-            for point in candidates:
-                var y := ground_at(point, body, dimensions)
-                if not is_finite(y):
-                    continue
-                var at := Vector3(point.x, y + dimensions.y * 0.5 + 0.025, point.z)
-                if not valid_world_position(at):
-                    continue
-                if require_visible and not visible_floor_position(body, at):
-                    continue
-                var bounds := AABB(at - dimensions * 0.5, dimensions)
-                var overlap := false
-                for prior in occupied:
-                    if bounds.grow(margin).intersects(prior):
-                        overlap = true
-                        break
-                if not overlap and clear_at(body, at, Basis.IDENTITY, margin):
-                    return at
+    for require_visible in [true, false]:
+        for point in candidates:
+            var y := ground_at(point, body, dimensions)
+            if not is_finite(y):
+                continue
+            var at := Vector3(point.x, y + dimensions.y * 0.5 + 0.025, point.z)
+            if not valid_world_position(at):
+                continue
+            if require_visible and not visible_floor_position(body, at):
+                continue
+            var bounds := AABB(at - dimensions * 0.5, dimensions)
+            var overlap := false
+            for prior in occupied:
+                if bounds.grow(0.22).intersects(prior):
+                    overlap = true
+                    break
+            if not overlap and clear_at(body, at):
+                return at
     return Vector3.INF
 
 func container_by_id(id: String) -> StorageContents:
@@ -368,7 +359,7 @@ func spawn_items(saved: Dictionary, layout: int = 0) -> void:
                         occupied.append(restored_bounds)
                         placed = true
         if not placed:
-            var at := find_floor_position(body, candidates, occupied, float(definition.get("clearance",0.22)))
+            var at := find_floor_position(body, candidates, occupied)
             if at.is_finite():
                 body.position = at
                 body.rotation = Vector3.ZERO

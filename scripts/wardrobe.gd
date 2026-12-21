@@ -3,11 +3,9 @@ extends RefCounted
 const CATALOG := {
     "top": [{"id":"original","label":"Original uniform"},{"id":"uniform","label":"Shibu uniform"},{"id":"hoodie","label":"Casual hoodie"}],
     "bottom": [{"id":"original","label":"Original skirt"},{"id":"uniform","label":"Shibu skirt"},{"id":"trousers","label":"Casual trousers"}],
-    "hat": [{"id":"none","label":"None"},{"id":"witch_hat","label":"Crocheted Halloween hat"}],
 }
 const FUTURE_SLOTS := ["arm","hand","face","leg","feet"]
-var selected: Dictionary = {"top":"original","bottom":"original","hat":"none"}
-var headwear: Node3D
+var selected: Dictionary = {"top":"original","bottom":"original"}
 var variants: Dictionary = {}
 var originals: Dictionary = {"top": [], "bottom": [], "neck": [], "skin": []}
 var trouser_body: MeshInstance3D
@@ -87,38 +85,9 @@ func setup(avatar: Node3D) -> void:
     print("WARDROBE_READY ",ready," variants=",variants.keys()," originals=",originals.keys())
     apply()
 
-func setup_headwear(avatar: Node3D) -> void:
-    # Called after character sizing so the otherwise-hidden hat cannot affect
-    # the VRoid model bounding box or character height normalization.
-    var skeleton_nodes := avatar.find_children("*","Skeleton3D",true,false)
-    if skeleton_nodes.is_empty():
-        push_error("Cannot attach hat: no avatar skeleton")
-        return
-    var rig := skeleton_nodes[0] as Skeleton3D
-    if rig.find_bone("VRM_head") < 0:
-        push_error("Cannot attach hat: VRM_head missing")
-        return
-    var mount := BoneAttachment3D.new()
-    mount.name = "HatAttachment"
-    mount.bone_name = "VRM_head"
-    rig.add_child(mount)
-    var scene := load("res://assets/custom_witch_hat.glb") as PackedScene
-    if scene == null:
-        push_error("Cannot attach hat: imported GLB unavailable")
-        return
-    headwear = scene.instantiate() as Node3D
-    mount.add_child(headwear)
-    # Model front is +Z, while this VRoid character is imported facing -Z.
-    headwear.position = Vector3(0.0,0.15,0.0)
-    headwear.rotation.y = PI
-    headwear.scale = Vector3.ONE * 0.82
-    headwear.hide()
-
 func valid(slot: String, id: String) -> bool:
     if not CATALOG.has(slot):
         return false
-    if slot == "hat":
-        return id == "none" or (id == "witch_hat" and is_instance_valid(headwear))
     if id == "none":
         return true
     for item in CATALOG[slot]:
@@ -128,9 +97,8 @@ func valid(slot: String, id: String) -> bool:
 
 func restore(data: Variant) -> void:
     for slot in CATALOG:
-        var default_id := "none" if slot == "hat" else "original"
-        var id := str(data.get(slot,default_id)) if data is Dictionary else default_id
-        selected[slot] = id if valid(slot,id) else default_id
+        var id := str(data.get(slot,"original")) if data is Dictionary else "original"
+        selected[slot] = id if valid(slot,id) else "original"
     apply()
 
 func choose(slot: String,id: String) -> bool:
@@ -155,8 +123,6 @@ func original_visible(entry: Dictionary) -> bool:
     return node.get_surface_override_material(int(entry["index"])) == null
 
 func apply() -> void:
-    if is_instance_valid(headwear):
-        headwear.visible = selected.get("hat","none") == "witch_hat"
     var pants: bool = selected["bottom"] == "trousers"
     var has_skirt: bool = selected["bottom"] in ["original","uniform"]
     var hood: bool = selected["top"] == "hoodie"
@@ -184,8 +150,6 @@ func apply() -> void:
         skirt.visible = hood and not pants and selected["bottom"] == key
 
 func consistent() -> bool:
-    if is_instance_valid(headwear) and headwear.visible != (selected.get("hat","none") == "witch_hat"):
-        return false
     var pants: bool = selected["bottom"] == "trousers"
     var has_skirt: bool = selected["bottom"] in ["original","uniform"]
     var hood: bool = selected["top"] == "hoodie"
