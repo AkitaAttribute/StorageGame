@@ -214,7 +214,7 @@ def add_vampire_dress(doc, read, accessor, add_mesh, target_joint,
     # embroidered overskirt. All trim shares the same deformation field.
     base=skirt_waist-.024
     length=base-hem
-    legs=[joint[human[side+"UpperLeg"]] for side in ("left","right")]
+    legs=[joint[human[side+"UpperLeg"]] if side+"UpperLeg" in human else pelvis for side in ("left","right")]
     def cloth(t,y):
         fade=max(0.,min(1.,(base-y)/length))**1.5*.38
         left=.5+.5*math.cos(t)
@@ -236,6 +236,8 @@ def add_vampire_dress(doc, read, accessor, add_mesh, target_joint,
                 k=j*(cols+1)+i;l=k+cols+1
                 faces.extend(((k,l,k+1),(k+1,l,l+1)))
         emit("bottom",mat,p,faces,w)
+    # The illustration uses burgundy tiered underskirts, not a narrow flat bell.
+    # Keep layered folds pronounced toward the hem for readable front depth.
     # Three overlapping flounced tiers, with recessed dark returns.
     for tier in range(3):
         start=(.02,.34,.65)[tier]
