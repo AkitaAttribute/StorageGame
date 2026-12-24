@@ -120,16 +120,16 @@ def add_vampire_dress(doc, read, accessor, add_mesh, target_joint,
         emit(slot,material,vertices,[(0,i+1,(i+1)%16+1) for i in range(16)],[{bone:1.}]*17)
     # Corseted upper body; panel seams and gold trim are individual materials.
     ring("top","BodiceBlack",[
-        (skirt_waist-.02,.154,.125,0.,1,waist(skirt_waist)),
-        (skirt_waist+.15,.112,.093,0.,1,waist(skirt_waist+.15)),
-        (bust,.168,.125,0.,1,{chest:.86,spine:.14}),
-        (bust+.036,.143,.104,0.,1,{chest:1.})],48)
+        (skirt_waist-.02,.132,.108,0.,1,waist(skirt_waist)),
+        (skirt_waist+.15,.097,.079,0.,1,waist(skirt_waist+.15)),
+        (bust,.145,.108,0.,1,{chest:.86,spine:.14}),
+        (bust+.036,.125,.091,0.,1,{chest:1.})],48)
     # A narrow, fitted front corset panel replaces the former full red tube.
     # It follows the body ellipse, including the taper toward the waist.
     corset_sections=[
-        (skirt_waist+.002,.149,.129,waist(skirt_waist)),
-        (skirt_waist+.128,.119,.104,{spine:.72,pelvis:.28}),
-        (bust-.025,.151,.128,{chest:.88,spine:.12})]
+        (skirt_waist+.002,.129,.112,waist(skirt_waist)),
+        (skirt_waist+.128,.103,.090,{spine:.72,pelvis:.28}),
+        (bust-.025,.131,.111,{chest:.88,spine:.12})]
     cverts=[];cweights=[];cfaces=[]
     for y,rx,rz,weights in corset_sections:
         dx,dz=chest_shift(y)
@@ -144,18 +144,18 @@ def add_vampire_dress(doc, read, accessor, add_mesh, target_joint,
     emit("top","CorsetWine",cverts,cfaces,cweights)
     # Overlap the skirt waist instead of leaving the original pale seam exposed.
     ring("top","BodiceBlack",[
-        (skirt_waist-.055,.161,.136,0.,1,{pelvis:1.}),
-        (skirt_waist+.025,.158,.134,0.,1,waist(skirt_waist+.025))],64)
+        (skirt_waist-.055,.139,.117,0.,1,{pelvis:1.}),
+        (skirt_waist+.025,.136,.115,0.,1,waist(skirt_waist+.025))],64)
     ring("top","AntiqueGold",[
-        (skirt_waist-.052,.1615,.1365,0.,1,{pelvis:1.}),
-        (skirt_waist-.045,.162,.137,0.,1,{pelvis:1.})],64)
+        (skirt_waist-.052,.1395,.1175,0.,1,{pelvis:1.}),
+        (skirt_waist-.045,.140,.118,0.,1,{pelvis:1.})],64)
     # Remove former full-circumference horizontal gold bands: the reference
     # is a laced corset, with gold only at its front seams and neckline.
-    ribbon("top","AntiqueGold",[(x0-.087,skirt_waist+.003,z0-.124),
-                                (x0-.065,bust-.018,z0-.137)],.012,{spine:.72,pelvis:.28})
-    ribbon("top","AntiqueGold",[(x0+.087,skirt_waist+.003,z0-.124),
-                                (x0+.065,bust-.018,z0-.137)],.012,{spine:.72,pelvis:.28})
-    front=(chest_z+z0)*.5-.13
+    ribbon("top","AntiqueGold",[(x0-.087,skirt_waist+.003,z0-.109),
+                                (x0-.065,bust-.018,z0-.119)],.012,{spine:.72,pelvis:.28})
+    ribbon("top","AntiqueGold",[(x0+.087,skirt_waist+.003,z0-.109),
+                                (x0+.065,bust-.018,z0-.119)],.012,{spine:.72,pelvis:.28})
+    front=(chest_z+z0)*.5-.113
     for side in (-1,1):
         x=x0+side*.049
         ribbon("top","AntiqueGold",[(x,skirt_waist+.03,front),
@@ -169,20 +169,20 @@ def add_vampire_dress(doc, read, accessor, add_mesh, target_joint,
         a=x0+(-.05 if i%2 else .05)
         b=x0+(.05 if i%2 else -.05)
         ribbon("top","GoldFiligree",[(a,y,front-.019),(b,y+.027,front-.019)],.007,{spine:.7,pelvis:.3})
-    ring("top","BlackLace",[(bust+.017,.148,.109,0.,1,{chest:1.}),
-                            (bust+.054,.121,.092,0.,1,{chest:1.})],48)
+    ring("top","BlackLace",[(bust+.017,.130,.096,0.,1,{chest:1.}),
+                            (bust+.054,.108,.082,0.,1,{chest:1.})],48)
     # A fitted breastbone gem, rather than a floating disk in front of the chest.
-    brooch("top","AntiqueGold",chest_x,bust+.018,chest_z-.108,.029,.034,chest)
-    brooch("top","GarnetGem",chest_x,bust+.018,chest_z-.118,.020,.024,chest)
+    brooch("top","AntiqueGold",chest_x,bust+.018,chest_z-.097,.029,.034,chest)
+    brooch("top","GarnetGem",chest_x,bust+.018,chest_z-.107,.020,.024,chest)
     # Fitted pointed shoulder pauldrons, lace cuffs, and cape fins.
     for i,side in enumerate((-1,1)):
         arm=upper[i]
-        bx=x0+side*.16
+        bx=x0+side*.135
         ay=target_rest[arm][13]-.04
         az=target_rest[arm][14]
         paul=[(bx,ay+.065,az-.017),
-              (bx+side*.11,ay+.042,az),
-              (bx+side*.139,ay-.052,az+.014),
+              (bx+side*.065,ay+.042,az),
+              (bx+side*.085,ay-.052,az+.014),
               (bx+side*.065,ay-.113,az+.004)]
         emit("top","BodiceBlack",paul,[(0,1,2),(0,2,3)],[{arm:1.}]*4)
         ribbon("top","AntiqueGold",paul[:3],.012,{arm:1.})
@@ -192,7 +192,7 @@ def add_vampire_dress(doc, read, accessor, add_mesh, target_joint,
         # Skinned, tapered full sleeves along the existing upper/lower arm chain.
         control=[target_rest[j][12:15] for j in (arm,fore,hand)]
         sleeve_vertices=[];sleeve_bones=[];sleeve_faces=[]
-        for row,(p,radius) in enumerate(zip(control,(.076,.061,.083))):
+        for row,(p,radius) in enumerate(zip(control,(.054,.043,.065))):
             prev=control[max(0,row-1)]
             nxt=control[min(2,row+1)]
             tangent=[nxt[k]-prev[k] for k in range(3)]
@@ -226,7 +226,7 @@ def add_vampire_dress(doc, read, accessor, add_mesh, target_joint,
             for k in range(25):
                 angle=(k%24)*math.pi/12
                 tooth=(.10 if layer else 0.)*max(0.,math.cos(12*angle))**8
-                radius=(.083,.091,.102)[layer]*(1.+tooth)
+                radius=(.065,.074,.085)[layer]*(1.+tooth)
                 cuff.append((cx+radius*math.cos(angle),cy-layer*.022,cz+radius*math.sin(angle)))
                 weights.append({fore:1.})
         for layer in range(2):
@@ -263,9 +263,9 @@ def add_vampire_dress(doc, read, accessor, add_mesh, target_joint,
         weights[legs[1]]=weights.get(legs[1],0.)+fade*(1.-left)
         return weights
     def profile(t,u,offset=0.):
-        flare=max(0.,min(1.,u))**.72
-        rx=.145+.232*flare
-        rz=.125+.190*flare
+        flare=max(0.,min(1.,u))**1.12
+        rx=.125+.215*flare
+        rz=.108+.155*flare
         fold=(.009+.022*u)*math.cos(12*t)+.010*u*math.cos(6*t)
         return (x0+(rx+fold+offset)*math.cos(t),base-length*u,
                 z0+(rz+fold+offset)*math.sin(t))
@@ -315,7 +315,7 @@ def add_vampire_dress(doc, read, accessor, add_mesh, target_joint,
     # Continuous side and rear panels with an actual open front. Seven
     # scalloped pointed hems are cut into each side's curved boundary.
     # The edge elevation is *geometry*, not an isolated spear-like strip.
-    def outer(v,q,offset=.048):
+    def outer(v,q,offset=.034):
         opening=.12+.69*q
         t=-math.pi/2+opening+v*(math.tau-2*opening)
         scallop=.5+.5*math.cos(14*math.pi*v)
@@ -324,45 +324,45 @@ def add_vampire_dress(doc, read, accessor, add_mesh, target_joint,
         return t,y,(x,y,z)
     patch("BodiceBlack",34,144,outer)
     patch("AntiqueGold",3,144,
-          lambda v,q:outer(v,.977+.023*q,.053))
+          lambda v,q:outer(v,.977+.023*q,.039))
     patch("GoldHighlight",2,144,
-          lambda v,q:outer(v,.928+.014*q,.055))
+          lambda v,q:outer(v,.928+.014*q,.041))
     # Seam bindings follow the curved front opening and remain attached to
     # the same skinned surface as the black panel.
     for edge in (0.,1.):
         patch("AntiqueGold",34,3,
-              lambda v,q,edge=edge:outer(.004*v if edge==0. else 1.-.004*v,q,.055))
+              lambda v,q,edge=edge:outer(.004*v if edge==0. else 1.-.004*v,q,.041))
     # Embroidered gold vines, paired leaves, and tapered fleur motifs.
     # Paint as very thin raised meshes on the surface rather than flat
     # horizontal bands. Both front-facing panels receive their own pattern.
     for center in (.07,.16,.25,.35,.65,.75,.84,.93):
         patch("GoldFiligree",26,2,
               lambda w,q,c=center:outer(c+.009*(w-.5)+.014*math.sin(q*math.pi*2),
-                                         .64+.26*q,.060))
+                                         .64+.26*q,.046))
         for side in (-1.,1.):
             patch("AntiqueGold",12,2,
                   lambda w,q,c=center,s=side:outer(c+s*.032*math.sin(q*math.pi)+.009*(w-.5),
-                                                    .70+.19*q,.061))
+                                                    .70+.19*q,.047))
             patch("GoldFiligree",8,2,
                   lambda w,q,c=center,s=side:outer(c+s*(.009+.018*q)+.009*(w-.5),
-                                                    .79+.10*math.sin(q*math.pi),.062))
+                                                    .79+.10*math.sin(q*math.pi),.048))
     # Readable gold leaf scrollwork framing each open front panel.
     # Material is supported by the panel surface, not freestanding texturing.
     for center in (.055,.16,.84,.945):
         for handed in (-1.,1.):
             patch("GoldFiligree",24,3,
                   lambda w,q,c=center,h=handed:outer(c+.005*(w-.5)+h*.022*math.sin(q*math.pi),
-                                                      .50+.30*q,.072))
+                                                      .50+.30*q,.058))
             patch("AntiqueGold",13,3,
                   lambda w,q,c=center,h=handed:outer(c+h*(.012+.025*q)+.005*(w-.5),
-                                                      .68+.13*math.sin(q*math.pi),.073))
+                                                      .68+.13*math.sin(q*math.pi),.059))
     # Short pointed waist flaps; exclude the front center so the inset
     # remains visible above its top ruffle.
     def peplum(v,q):
         t=-math.pi/2+.54+v*(math.tau-1.08)
         petal=.5+.5*math.cos(12*math.pi*v)
         u=q*(.13+.18*petal)
-        x,y,z=profile(t,u,.030+.024*q)
+        x,y,z=profile(t,u,.016+.016*q)
         return t,y,(x,y,z)
     patch("VelvetShadow",12,112,peplum)
     patch("AntiqueGold",3,112,
