@@ -86,7 +86,7 @@ def add_vampire_dress(doc, read, accessor, add_mesh, target_joint,
     def fitted(t,y,rx,rz):
         fallback=math.hypot(rx*math.cos(t),rz*math.sin(t))
         r=fit_radius(y,math.cos(t),math.sin(t)) if fit_radius else 0.
-        return r+.003 if r>0.025 else fallback
+        return max(fallback, min(r+.006, fallback+.025)) if r>0.025 else fallback
     def ring(slot,material,levels,sides=64,phase=0.):
         # level = (height, x radius, z radius, scallop radius, petals, weights)
         verts=[];bones=[];uv=[];faces=[]
@@ -198,18 +198,19 @@ def add_vampire_dress(doc, read, accessor, add_mesh, target_joint,
     # Fitted pointed shoulder pauldrons, lace cuffs, and cape fins.
     for i,side in enumerate((-1,1)):
         arm=upper[i]
-        bx=x0+side*.135
+        side=-1 if target_rest[arm][12]<x0 else 1
+        bx=target_rest[arm][12]
         ay=target_rest[arm][13]-.04
         az=target_rest[arm][14]
-        paul=[(bx,ay+.065,az-.017),
-              (bx+side*.065,ay+.042,az),
-              (bx+side*.085,ay-.052,az+.014),
-              (bx+side*.065,ay-.113,az+.004)]
+        paul=[(bx,ay+.025,az-.017),
+              (bx+side*.040,ay+.042,az),
+              (bx+side*.045,ay-.052,az+.014),
+              (bx+side*.065,ay-.060,az+.004)]
         emit("top","BodiceBlack",paul,[(0,1,2),(0,2,3)],[{arm:1.}]*4)
         ribbon("top","AntiqueGold",paul[:3],.012,{arm:1.})
         brooch("top","GarnetGem",bx+side*.068,ay+.012,az-.028,.018,.026,arm)
         fore=forearms[i]
-        hand=joint[human["leftHand" if side==-1 else "rightHand"]]
+        hand=joint[human["leftHand" if i==0 else "rightHand"]]
         # Skinned, tapered full sleeves along the existing upper/lower arm chain.
         control=[target_rest[j][12:15] for j in (arm,fore,hand)]
         sleeve_vertices=[];sleeve_bones=[];sleeve_faces=[]

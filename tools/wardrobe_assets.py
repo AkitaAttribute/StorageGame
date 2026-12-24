@@ -792,7 +792,7 @@ def add_wardrobe(doc, raw_bin, cache):
     add_vampire_dress(doc, lambda i: read(doc,buf,i), accessor, add_mesh,
                       target_joint, target_human, target_rest, hips,
                       skirt_waist, skirt_prim,
-                      fit_radius=lambda y,dx,dz: section_radius(top_tri,max(y,shirt_hem+.005),dx,dz),
+                      fit_radius=lambda y,dx,dz: section_radius([tri for tri in top_tri if all(abs(p[0]-hips[0])<.17 for p in tri)],max(y,shirt_hem+.005),dx,dz),
                       neck_radius=lambda y,dx,dz: section_radius([tri for prim in skin_prims for tri in indexed_triangles(prim) if all(abs(v[0]-hips[0])<.10 for v in tri)],y,dx,dz),
                       neck_y=neck_y)
     buf.extend(b"\0"*((-len(buf))%4))

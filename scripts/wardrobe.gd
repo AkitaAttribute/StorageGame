@@ -150,7 +150,7 @@ func apply() -> void:
         waist_facing.visible = hood and has_skirt
     show_original("top",selected["top"]=="original")
     show_original("bottom",selected["bottom"]=="original" and not hood)
-    show_original("neck",selected["top"]!="hoodie")
+    show_original("neck",selected["top"] not in ["hoodie","vampire"])
     show_original("skin",not pants and not hood)
     if is_instance_valid(trouser_body):
         trouser_body.visible = pants and not hood
