@@ -8,9 +8,9 @@ import math
 COLORS = {
     "BodiceBlack": (.013,.009,.019,1),
     "VelvetShadow": (.030,.009,.021,1),
-    "VelvetWine": (.105,.004,.017,1),
-    "VelvetHighlight": (.20,.015,.043,1),
-    "AntiqueGold": (.31,.17,.049,1),
+    "VelvetWine": (.065,.003,.013,1),
+    "VelvetHighlight": (.135,.009,.031,1),
+    "AntiqueGold": (.47,.29,.13,1),
     "GoldHighlight": (.47,.29,.09,1),
     "IvoryLace": (.70,.61,.57,1),
     "BlackLace": (.006,.004,.012,1),
@@ -223,9 +223,10 @@ def add_vampire_dress(doc, read, accessor, add_mesh, target_joint,
         weights[legs[1]]=weights.get(legs[1],0.)+fade*(1.-left)
         return weights
     def profile(t,u,offset=0.):
-        rx=.145+.205*math.sin(u*math.pi*.48)
-        rz=.125+.165*math.sin(u*math.pi*.48)
-        fold=(.009+.018*u)*math.cos(12*t)+.009*u*math.cos(6*t)
+        flare=max(0.,min(1.,u))**.72
+        rx=.145+.232*flare
+        rz=.125+.190*flare
+        fold=(.009+.022*u)*math.cos(12*t)+.010*u*math.cos(6*t)
         return (x0+(rx+fold+offset)*math.cos(t),base-length*u,
                 z0+(rz+fold+offset)*math.sin(t))
     def patch(mat,rows,cols,fn):
@@ -243,13 +244,13 @@ def add_vampire_dress(doc, read, accessor, add_mesh, target_joint,
     # Keep layered folds pronounced toward the hem for readable front depth.
     # Three overlapping flounced tiers, with recessed dark returns.
     for tier in range(3):
-        start=(.02,.34,.65)[tier]
-        end=(.45,.78,1.04)[tier]
+        start=(.03,.35,.67)[tier]
+        end=(.43,.75,1.04)[tier]
         def ruffle(v,q):
             t=v*math.tau
             u=start+(end-start)*q
             x,y,z=profile(t,u,.012+.022*q*q)
-            y+=.015*q*q*math.cos(12*t)
+            y+=.023*q*q*math.cos(12*t)
             return t,y,(x,y,z)
         patch("VelvetWine",12,96,ruffle)
         def lip(v,q):
@@ -261,14 +262,16 @@ def add_vampire_dress(doc, read, accessor, add_mesh, target_joint,
     # Open front exposes all three ruffles. Curved scallops form continuous
     # fabric rather than disconnected spear-shaped planar panels.
     def outer(v,q,offset=.046):
-        opening=.20+.42*q
+        opening=.34+.47*q
         t=-math.pi/2+opening+v*(math.tau-2*opening)
         scallop=.5+.5*math.cos(v*math.tau*7)
-        u=q*(.83+.16*scallop)
+        u=q*(.80+.16*scallop)
         x,y,z=profile(t,u,offset*q+.006)
         return t,y,(x,y,z)
     patch("BodiceBlack",32,112,outer)
     patch("AntiqueGold",3,112,lambda v,q:outer(v,.976+.024*q,.049))
+    # A second parallel gold stitch reads as embroidered cloth rather than flat panels.
+    patch("GoldHighlight",2,112,lambda v,q:outer(v,.930+.015*q,.052))
     for edge in (0.,1.):
         patch("AntiqueGold",32,3,lambda v,q:outer((.008*v if edge==0 else 1.-.008*v),q,.049))
     # Gold embroidered fleur motifs following the curved skirt surface.

@@ -394,3 +394,8 @@ User supplied front/side/back vampire pixel-art reference and requested a higher
 ## Vampire-dress CI retry — 2026-12-24
 
 Workflow run 119 (https://github.com/AkitaAttribute/StorageGame/actions/runs/51526052482) failed synthetic rig test ZeroDivisionError when both absent leg joints fall back to the same pelvis index: dictionary duplicate keys collapsed into a zero-weight pelvis. Accumulate skin weights for duplicate joint indices rather than overwriting. This preserves weights for full rigs and makes reduced fixtures sum to one. Candidate build outcome pending.
+
+
+## Vampire-dress visual pass candidate — 2026-12-24
+
+Workflow 120 succeeded: https://github.com/AkitaAttribute/StorageGame/actions/runs/51526328495 . Retrieved 49-image wardrobe artifact and visually inspected generated idle front/side/back and walk front against user's pixel-art reference. Despite successful CI, skirt is too spherical, broad red tiers look like horizontal stripes, scallops/gold detailing are too subtle, front split is narrow. Refine dress deterministically: darken crimson, increase gold contrast, change flared skirt radius from sinusoidal dome to progressive flare, deepen front opening, shorten overskirt edge and add embroidered parallel trim. Does not change skin indices or blend method. Candidate CI and revised render comparison still required; do not claim approved likeness from numerical success.
