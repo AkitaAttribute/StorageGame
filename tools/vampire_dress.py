@@ -16,6 +16,9 @@ COLORS = {
     "BlackLace": (.006,.004,.012,1),
     "GarnetGem": (.35,.008,.03,1),
     "CapePlum": (.072,.007,.022,1),
+    "CorsetWine": (.082,.007,.025,1),
+    "WineFold": (.19,.018,.045,1),
+    "GoldFiligree": (.71,.46,.22,1),
 }
 
 def add_vampire_dress(doc, read, accessor, add_mesh, target_joint,
@@ -121,9 +124,31 @@ def add_vampire_dress(doc, read, accessor, add_mesh, target_joint,
         (skirt_waist+.15,.112,.093,0.,1,waist(skirt_waist+.15)),
         (bust,.168,.125,0.,1,{chest:.86,spine:.14}),
         (bust+.036,.143,.104,0.,1,{chest:1.})],48)
-    ring("top","VelvetWine",[
-        (skirt_waist+.015,.145,.118,0.,1,waist(skirt_waist)),
-        (bust-.065,.151,.119,0.,1,{chest:.8,spine:.2})],48,math.pi/6)
+    # A narrow, fitted front corset panel replaces the former full red tube.
+    # It follows the body ellipse, including the taper toward the waist.
+    corset_sections=[
+        (skirt_waist+.002,.149,.129,waist(skirt_waist)),
+        (skirt_waist+.128,.119,.104,{spine:.72,pelvis:.28}),
+        (bust-.025,.151,.128,{chest:.88,spine:.12})]
+    cverts=[];cweights=[];cfaces=[]
+    for y,rx,rz,weights in corset_sections:
+        dx,dz=chest_shift(y)
+        for k in range(41):
+            t=-math.pi/2+(k/40-.5)*1.03
+            cverts.append((x0+dx+rx*math.cos(t),y,z0+dz+rz*math.sin(t)-.003))
+            cweights.append(weights)
+    for row in range(2):
+        for k in range(40):
+            a=row*41+k;b=a+41
+            cfaces.extend(((a,b,a+1),(a+1,b,b+1)))
+    emit("top","CorsetWine",cverts,cfaces,cweights)
+    # Overlap the skirt waist instead of leaving the original pale seam exposed.
+    ring("top","BodiceBlack",[
+        (skirt_waist-.055,.161,.136,0.,1,{pelvis:1.}),
+        (skirt_waist+.025,.158,.134,0.,1,waist(skirt_waist+.025))],64)
+    ring("top","AntiqueGold",[
+        (skirt_waist-.052,.1615,.1365,0.,1,{pelvis:1.}),
+        (skirt_waist-.045,.162,.137,0.,1,{pelvis:1.})],64)
     for y in (skirt_waist+.022,skirt_waist+.12,bust-.025):
         ring("top","AntiqueGold",[(y,.158,.13,0.,1,waist(y)),
                                      (y+.010,.162,.135,0.,1,waist(y+.01))],48)
@@ -240,53 +265,83 @@ def add_vampire_dress(doc, read, accessor, add_mesh, target_joint,
                 k=j*(cols+1)+i;l=k+cols+1
                 faces.extend(((k,l,k+1),(k+1,l,l+1)))
         emit("bottom",mat,p,faces,w)
+    # Use a dark foundation skirt. Burgundy is confined to the front inverted
+    # wedge, not projected as full-width horizontal stripes around the body.
+    patch("VelvetShadow",30,112,
+          lambda v,q:(v*math.tau,profile(v*math.tau,q)[1],profile(v*math.tau,q,.008)))
+    patch("BlackLace",3,112,
+          lambda v,q:(v*math.tau,profile(v*math.tau,.973+.027*q)[1],
+                      profile(v*math.tau,.973+.027*q,.013)))
     # The illustration uses burgundy tiered underskirts, not a narrow flat bell.
     # Keep layered folds pronounced toward the hem for readable front depth.
-    # Three overlapping flounced tiers, with recessed dark returns.
-    for tier in range(3):
-        start=(.03,.35,.67)[tier]
-        end=(.43,.75,1.04)[tier]
-        def ruffle(v,q):
-            t=v*math.tau
-            u=start+(end-start)*q
-            x,y,z=profile(t,u,.012+.022*q*q)
-            y+=.023*q*q*math.cos(12*t)
-            return t,y,(x,y,z)
-        patch("VelvetWine",12,96,ruffle)
-        def lip(v,q):
-            t=v*math.tau
-            x,y,z=ruffle(v,1.)[2]
+    # Three overlapping front-only gathered burgundy underskirt layers.
+    # The deep side/back foundation remains black. The front inlet becomes
+    # progressively wider toward the pointed skirt hem.
+    def inset(v,q,start,end,offset=.018):
+        u=start+(end-start)*q
+        span=.26+.64*max(0.,min(1.,u))
+        t=-math.pi/2+(v*2.-1.)*span
+        x,y,z=profile(t,u,offset+.026*q*q)
+        y+=.022*q*q*math.cos(15*t)+.007*q*q*math.sin(32*t)
+        return t,y,(x,y,z)
+    for tier,(start,end) in enumerate(((.005,.46),(.32,.79),(.63,1.04))):
+        patch("VelvetWine",16,92,
+              lambda v,q,a=start,b=end:inset(v,q,a,b))
+        # Pleat seams are vertical curves on the *same* deforming fabric.
+        for k in range(1,11):
+            v=k/11.
+            patch("WineFold",14,2,
+                  lambda w,q,v=v,a=start,b=end:inset(v+.0027*(w-.5),q,a,b,.048))
+        def lip(v,q,a=start,b=end):
+            t,y,(x,_,z)=inset(v,1.,a,b)
             y-=.018*q
             return t,y,(x-.009*q*math.cos(t),y,z-.009*q*math.sin(t))
-        patch("VelvetShadow",3,96,lip)
-    # Open front exposes all three ruffles. Curved scallops form continuous
-    # fabric rather than disconnected spear-shaped planar panels.
-    def outer(v,q,offset=.046):
-        opening=.34+.47*q
+        patch("VelvetShadow",3,92,lip)
+    # Continuous side and rear panels with an actual open front. Seven
+    # scalloped pointed hems are cut into each side's curved boundary.
+    # The edge elevation is *geometry*, not an isolated spear-like strip.
+    def outer(v,q,offset=.048):
+        opening=.12+.69*q
         t=-math.pi/2+opening+v*(math.tau-2*opening)
-        scallop=.5+.5*math.cos(v*math.tau*7)
-        u=q*(.80+.16*scallop)
-        x,y,z=profile(t,u,offset*q+.006)
+        scallop=.5+.5*math.cos(14*math.pi*v)
+        u=q*(.71+.28*scallop)
+        x,y,z=profile(t,u,offset*q+.014)
         return t,y,(x,y,z)
-    patch("BodiceBlack",32,112,outer)
-    patch("AntiqueGold",3,112,lambda v,q:outer(v,.976+.024*q,.049))
-    # A second parallel gold stitch reads as embroidered cloth rather than flat panels.
-    patch("GoldHighlight",2,112,lambda v,q:outer(v,.930+.015*q,.052))
+    patch("BodiceBlack",34,144,outer)
+    patch("AntiqueGold",3,144,
+          lambda v,q:outer(v,.977+.023*q,.053))
+    patch("GoldHighlight",2,144,
+          lambda v,q:outer(v,.928+.014*q,.055))
+    # Seam bindings follow the curved front opening and remain attached to
+    # the same skinned surface as the black panel.
     for edge in (0.,1.):
-        patch("AntiqueGold",32,3,lambda v,q:outer((.008*v if edge==0 else 1.-.008*v),q,.049))
-    # Gold embroidered fleur motifs following the curved skirt surface.
-    for center in (.10,.23,.36,.50,.64,.77,.90):
+        patch("AntiqueGold",34,3,
+              lambda v,q,edge=edge:outer(.004*v if edge==0. else 1.-.004*v,q,.055))
+    # Embroidered gold vines, paired leaves, and tapered fleur motifs.
+    # Paint as very thin raised meshes on the surface rather than flat
+    # horizontal bands. Both front-facing panels receive their own pattern.
+    for center in (.07,.16,.25,.35,.65,.75,.84,.93):
+        patch("GoldFiligree",22,2,
+              lambda w,q,c=center:outer(c+.002*(w-.5)+.014*math.sin(q*math.pi*2),
+                                         .64+.26*q,.060))
         for side in (-1.,1.):
-            patch("GoldHighlight",12,2,lambda v,q:outer(center+side*.026*math.sin(q*math.pi)+.002*(v-.5),.72+.20*q,.050))
-        patch("AntiqueGold",12,2,lambda v,q:outer(center+.002*(v-.5),.66+.27*q,.050))
-    # Short pointed peplum over the full overskirt.
+            patch("AntiqueGold",12,2,
+                  lambda w,q,c=center,s=side:outer(c+s*.032*math.sin(q*math.pi)+.002*(w-.5),
+                                                    .70+.19*q,.061))
+            patch("GoldFiligree",8,2,
+                  lambda w,q,c=center,s=side:outer(c+s*(.009+.018*q)+.002*(w-.5),
+                                                    .79+.10*math.sin(q*math.pi),.062))
+    # Short pointed waist flaps; exclude the front center so the inset
+    # remains visible above its top ruffle.
     def peplum(v,q):
-        t=v*math.tau
-        u=q*(.25+.10*(.5+.5*math.cos(6*t)))
-        x,y,z=profile(t,u,.026+.024*q)
+        t=-math.pi/2+.16+v*(math.tau-.32)
+        petal=.5+.5*math.cos(12*math.pi*v)
+        u=q*(.19+.15*petal)
+        x,y,z=profile(t,u,.030+.024*q)
         return t,y,(x,y,z)
-    patch("VelvetShadow",14,96,peplum)
-    patch("AntiqueGold",3,96,lambda v,q:peplum(v,.95+.05*q))
+    patch("VelvetShadow",12,112,peplum)
+    patch("AntiqueGold",3,112,
+          lambda v,q:peplum(v,.965+.035*q))
     for slot in ("top","bottom"):
         add_mesh("WardrobeVampire"+("Top" if slot=="top" else "Bottom"),
                  [primitive for items in surfaces[slot].values() for primitive in items])
