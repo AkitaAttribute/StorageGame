@@ -22,7 +22,7 @@ COLORS = {
 }
 
 def add_vampire_dress(doc, read, accessor, add_mesh, target_joint,
-                      target_human, target_rest, hips, skirt_waist, skirt_primitive):
+                      target_human, target_rest, hips, skirt_waist, skirt_primitive, fit_radius=None, neck_radius=None, neck_y=None):
     human = target_human
     joint = target_joint
     pelvis = joint[human["hips"]]
@@ -83,6 +83,10 @@ def add_vampire_dress(doc, read, accessor, add_mesh, target_joint,
     def waist(y):
         a=max(0.,min(1.,(y-skirt_waist)/.21))*.62
         return {pelvis:1.-a,spine:a}
+    def fitted(t,y,rx,rz):
+        fallback=math.hypot(rx*math.cos(t),rz*math.sin(t))
+        r=fit_radius(y,math.cos(t),math.sin(t)) if fit_radius else 0.
+        return r+.003 if r>0.025 else fallback
     def ring(slot,material,levels,sides=64,phase=0.):
         # level = (height, x radius, z radius, scallop radius, petals, weights)
         verts=[];bones=[];uv=[];faces=[]
@@ -92,6 +96,19 @@ def add_vampire_dress(doc, read, accessor, add_mesh, target_joint,
                 spike=teeth*max(0.,math.cos((t-phase)*petals))**8
                 scale=1.+spike
                 dx,dz=chest_shift(y) if slot=="top" else (0.,0.)
+                if fit_radius and slot=="top":
+                    r=fitted(t,y,rx,rz)
+                    if material=="BlackLace" and neck_radius and neck_y is not None:
+                        y_neck=neck_y-.012 if j==0 else neck_y+.008
+                        measured=neck_radius(y_neck,math.cos(t),math.sin(t))
+                        r=measured+.004 if measured>.015 else .045
+                        yy=y_neck
+                    else:
+                        yy=y
+                        if material=="AntiqueGold": r+=.002
+                    verts.append((x0+r*math.cos(t),yy,z0+r*math.sin(t)))
+                    bones.append(w);uv.append((i/sides,j/max(1,len(levels)-1)))
+                    continue
                 verts.append((x0+dx+rx*scale*math.cos(t),
                               y+teeth*.19*math.cos((t-phase)*petals),
                               z0+dz+rz*scale*math.sin(t)))
@@ -135,7 +152,11 @@ def add_vampire_dress(doc, read, accessor, add_mesh, target_joint,
         dx,dz=chest_shift(y)
         for k in range(41):
             t=-math.pi/2+(k/40-.5)*1.03
-            cverts.append((x0+dx+rx*math.cos(t),y,z0+dz+rz*math.sin(t)-.003))
+            if fit_radius:
+                r=fitted(t,y,rx,rz)+.003
+                cverts.append((x0+r*math.cos(t),y,z0+r*math.sin(t)))
+            else:
+                cverts.append((x0+dx+rx*math.cos(t),y,z0+dz+rz*math.sin(t)-.003))
             cweights.append(weights)
     for row in range(2):
         for k in range(40):
@@ -267,6 +288,11 @@ def add_vampire_dress(doc, read, accessor, add_mesh, target_joint,
         rx=.125+.215*flare
         rz=.108+.155*flare
         fold=(.009+.022*u)*math.cos(12*t)+.010*u*math.cos(6*t)
+        if fit_radius:
+            measured=fitted(t,skirt_waist,.125,.108)
+            blend=max(0.,1.-u*3.)
+            delta=(measured-math.hypot(.125*math.cos(t),.108*math.sin(t)))*blend
+            rx+=delta;rz+=delta
         return (x0+(rx+fold+offset)*math.cos(t),base-length*u,
                 z0+(rz+fold+offset)*math.sin(t))
     def patch(mat,rows,cols,fn):

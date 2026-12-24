@@ -791,7 +791,10 @@ def add_wardrobe(doc, raw_bin, cache):
     from vampire_dress import add_vampire_dress
     add_vampire_dress(doc, lambda i: read(doc,buf,i), accessor, add_mesh,
                       target_joint, target_human, target_rest, hips,
-                      skirt_waist, skirt_prim)
+                      skirt_waist, skirt_prim,
+                      fit_radius=lambda y,dx,dz: section_radius(top_tri,max(y,shirt_hem+.005),dx,dz),
+                      neck_radius=lambda y,dx,dz: section_radius([tri for prim in skin_prims for tri in indexed_triangles(prim) if all(abs(v[0]-hips[0])<.10 for v in tri)],y,dx,dz),
+                      neck_y=neck_y)
     buf.extend(b"\0"*((-len(buf))%4))
     doc["buffers"][0]["byteLength"]=len(buf)
     return struct.pack("<II",len(buf),0x004E4942)+buf
