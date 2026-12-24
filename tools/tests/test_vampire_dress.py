@@ -14,7 +14,7 @@ class VampireGeometryTests(unittest.TestCase):
     def test_skin_and_geometry_are_valid(self):
         joint = {k: i for i,k in enumerate((
             "hips", "spine", "chest", "leftUpperArm", "rightUpperArm",
-            "leftLowerArm", "rightLowerArm"))}
+            "leftLowerArm", "rightLowerArm", "leftHand", "rightHand"))}
         rest = [[0.] * 12 + [0., 1., 0., 1.] for _ in joint]
         rest[2][13] = 1.25
         for side, index in ((-1,3),(1,4)):

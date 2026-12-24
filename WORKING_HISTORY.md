@@ -6,6 +6,8 @@ This is the chronological technical handoff and development record. Follow [CHAT
 
 ## 2026-12-24 — Procedural vampire dress (first implementation)
 
+**Latest CI correction:** Build 51520266676 failed synthetic fixture with `KeyError: leftHand`; production VRM generated correctly and contains both hand bones. Added the absent hand joints to the synthetic test fixture, without modifying production generator or weakening assertions. New build pending.
+
 **2026-12-24 visual refinement:** Inspected the actual eight Godot-generated idle/walk front/back/side views. The first build passed CI but looked too lavender/pink, with a wide rounded short skirt, missing full sleeves and a floating-looking brooch. Changed glTF linear material factors to deep black/wine, extended the skirt hem, narrowed the bell and overlaid eight pointed batwing panels, added full upper/lower arm skinned sleeves, moved cuffs to wrists, re-centered the bodice towards the chest bone and moved the brooch. Pending new visual and Android/Windows CI verification. Initial passing workflow: https://github.com/AkitaAttribute/StorageGame/actions/runs/51519632831 .
 
 **Visual validation extension:** Add eight viewport captures of the vampire outfit (front/back/left/right, idle and walking) to the existing visual CI artifact. Keep all pre-existing intersection checks and add eight images to the expected artifact count (41 to 49). Fix material-region selection to use the owning top/bottom mesh, not the shared material label. New CI build remains unverified until terminal status.
