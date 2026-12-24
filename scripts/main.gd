@@ -1660,6 +1660,9 @@ func _smoke() -> void:
             push_error("Wardrobe garment does not share the character skeleton")
             get_tree().quit(1)
             return
+    # Keep the baseline save-state assertion independent of catalog order.
+    wardrobe.choose("top","hoodie")
+    wardrobe.choose("bottom","trousers")
     save_game()
     var saved_wardrobe: Dictionary = Saves.read_slot(str(initial["id"])).get("wardrobe",{})
     if saved_wardrobe.get("top") != "hoodie" or saved_wardrobe.get("bottom") != "trousers":

@@ -6,6 +6,8 @@ This is the chronological technical handoff and development record. Follow [CHAT
 
 ## 2026-12-24 — Procedural vampire dress (first implementation)
 
+**Follow-up smoke correction:** Explicitly restore hoodie/trousers before testing saved wardrobe state; adding the vampire catalog entries changed the prior iteration-order assumption. CI on this correction remains unverified.
+
 Added original glTF garment geometry to Shino's existing target skin, with
 pointed eight-lobed knee-length skirt, layered wine/black velvet, gold piping,
 laced corset and eyelets, shoulder pauldrons, ivory cuffs, gemstone brooch,
