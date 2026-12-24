@@ -2592,7 +2592,7 @@ func _wardrobe_visual() -> void:
     DirAccess.make_dir_recursive_absolute(output)
     camera.fov = 37.0
     var focus := visual.global_position + Vector3(0,1.03,0)
-    var combinations := [["original","trousers"],["hoodie","trousers"],["hoodie","original"],["original","original"]]
+    var combinations := [["original","trousers"],["hoodie","trousers"],["hoodie","original"],["original","original"],["vampire","vampire"]]
     var layer_check = preload("res://tools/wardrobe_layer_check.gd").new()
     # Prove contact locality independently of the animation/mesh test:
     # an artificial point on the first hem sector must push that area,
@@ -2686,6 +2686,8 @@ func _wardrobe_visual() -> void:
             var views := ["front","back"]
             if bottom_id == "original":
                 views.append_array(["left","right","low_front","low_back","steep_front","steep_back"])
+            elif bottom_id == "vampire":
+                views.append_array(["left","right"])
             for view in views:
                 var offset := Vector3(0.25,-0.10,2.65 if view == "front" else -2.65)
                 if view == "left" or view == "right":

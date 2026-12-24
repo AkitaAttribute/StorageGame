@@ -23,20 +23,20 @@ func setup(model: Node3D, clothes: RefCounted) -> void:
             if mat == null:
                 continue
             var id := str(avatar.get_path_to(node))+"#"+str(i)
-            var region := region_for(mat.resource_name)
+            var region := region_for(mat.resource_name,str(node.name))
             entries[id] = {"node":node,"surface":i,"material":mat,"region":region,"name":mat.resource_name}
             if not regions.has(region):
                 regions[region] = []
             regions[region].append(id)
 
-static func region_for(material_name: String) -> String:
+static func region_for(material_name: String, mesh_name: String = "") -> String:
     var n := material_name.to_lower()
     if n.contains("wardrobewaist"):
         return "Connections / waist"
     if n.contains("wardrobebody") or n.contains("_body_"):
         return "Body / skin"
     if n.contains("wardrobevampire"):
-        return "Tops" if n.contains("bodice") or n.contains("garnet") or n.contains("ivory") else "Bottoms"
+        return "Tops" if mesh_name.to_lower().contains("wardrobevampiretop") else "Bottoms"
     if n.contains("wardrobetop") or n.contains("wardrobeopenhoodie") or n.contains("_tops_"):
         return "Tops"
     if n.contains("wardrobebottom") or n.contains("wardrobelayeredskirt") or n.contains("_bottoms_"):
