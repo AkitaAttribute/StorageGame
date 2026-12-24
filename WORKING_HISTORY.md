@@ -409,3 +409,8 @@ The user supplied reference art and an actual in-game creator screenshot showing
 ## Vampire rebuild CI 122 failure and follow-up — 2026-12-24
 
 Run 122 (https://github.com/AkitaAttribute/StorageGame/actions/runs/51528990652) failed only test_ornamented_skirt_inset_is_front_only because the GoldFiligree geometry used 984 vertices while regression demanded >1000. Increase each vine spline sampling from 22 to 26 segments, adding actual gold geometry rather than weakening its test. Generator completed and all prior test cases passed; no Godot render or exports from failed run 122. Replacement build unverified pending CI and visual inspection.
+
+
+## Vampire dress final corset/peplum and filigree candidate — 2026-12-24
+
+Run 123 completed successfully: https://github.com/AkitaAttribute/StorageGame/actions/runs/51529276349 ; imported generated renders. Confirmed front-only layered burgundy and the side/back dark skirt. Reference discrepancy remains: plain broad peplum and horizontal corset bars, embroidery rendered as tiny sparse lines. Remove the full torso gold rings and replace with fitted front seam piping, visibly crossed gold corset lacing, widen peplum front opening and shorten its points, broaden filigree strip widths and add paired gold scroll leaves. Candidate run unverified until CI and actual rendered views. Rigging and geometry test constraints unchanged.

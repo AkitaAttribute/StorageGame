@@ -149,9 +149,12 @@ def add_vampire_dress(doc, read, accessor, add_mesh, target_joint,
     ring("top","AntiqueGold",[
         (skirt_waist-.052,.1615,.1365,0.,1,{pelvis:1.}),
         (skirt_waist-.045,.162,.137,0.,1,{pelvis:1.})],64)
-    for y in (skirt_waist+.022,skirt_waist+.12,bust-.025):
-        ring("top","AntiqueGold",[(y,.158,.13,0.,1,waist(y)),
-                                     (y+.010,.162,.135,0.,1,waist(y+.01))],48)
+    # Remove former full-circumference horizontal gold bands: the reference
+    # is a laced corset, with gold only at its front seams and neckline.
+    ribbon("top","AntiqueGold",[(x0-.087,skirt_waist+.003,z0-.124),
+                                (x0-.065,bust-.018,z0-.137)],.012,{spine:.72,pelvis:.28})
+    ribbon("top","AntiqueGold",[(x0+.087,skirt_waist+.003,z0-.124),
+                                (x0+.065,bust-.018,z0-.137)],.012,{spine:.72,pelvis:.28})
     front=(chest_z+z0)*.5-.13
     for side in (-1,1):
         x=x0+side*.049
@@ -165,7 +168,7 @@ def add_vampire_dress(doc, read, accessor, add_mesh, target_joint,
         y=skirt_waist+.06+i*(bust-skirt_waist-.14)/5
         a=x0+(-.05 if i%2 else .05)
         b=x0+(.05 if i%2 else -.05)
-        ribbon("top","BlackLace",[(a,y,front-.019),(b,y+.027,front-.019)],.007,{spine:.7,pelvis:.3})
+        ribbon("top","GoldFiligree",[(a,y,front-.019),(b,y+.027,front-.019)],.007,{spine:.7,pelvis:.3})
     ring("top","BlackLace",[(bust+.017,.148,.109,0.,1,{chest:1.}),
                             (bust+.054,.121,.092,0.,1,{chest:1.})],48)
     # A fitted breastbone gem, rather than a floating disk in front of the chest.
@@ -322,21 +325,31 @@ def add_vampire_dress(doc, read, accessor, add_mesh, target_joint,
     # horizontal bands. Both front-facing panels receive their own pattern.
     for center in (.07,.16,.25,.35,.65,.75,.84,.93):
         patch("GoldFiligree",26,2,
-              lambda w,q,c=center:outer(c+.002*(w-.5)+.014*math.sin(q*math.pi*2),
+              lambda w,q,c=center:outer(c+.009*(w-.5)+.014*math.sin(q*math.pi*2),
                                          .64+.26*q,.060))
         for side in (-1.,1.):
             patch("AntiqueGold",12,2,
-                  lambda w,q,c=center,s=side:outer(c+s*.032*math.sin(q*math.pi)+.002*(w-.5),
+                  lambda w,q,c=center,s=side:outer(c+s*.032*math.sin(q*math.pi)+.009*(w-.5),
                                                     .70+.19*q,.061))
             patch("GoldFiligree",8,2,
-                  lambda w,q,c=center,s=side:outer(c+s*(.009+.018*q)+.002*(w-.5),
+                  lambda w,q,c=center,s=side:outer(c+s*(.009+.018*q)+.009*(w-.5),
                                                     .79+.10*math.sin(q*math.pi),.062))
+    # Readable gold leaf scrollwork framing each open front panel.
+    # Material is supported by the panel surface, not freestanding texturing.
+    for center in (.055,.16,.84,.945):
+        for handed in (-1.,1.):
+            patch("GoldFiligree",24,3,
+                  lambda w,q,c=center,h=handed:outer(c+.008*(w-.5)+h*.032*math.sin(q*math.pi),
+                                                      .50+.30*q,.072))
+            patch("AntiqueGold",13,3,
+                  lambda w,q,c=center,h=handed:outer(c+h*(.012+.035*q)+.006*(w-.5),
+                                                      .68+.13*math.sin(q*math.pi),.073))
     # Short pointed waist flaps; exclude the front center so the inset
     # remains visible above its top ruffle.
     def peplum(v,q):
-        t=-math.pi/2+.16+v*(math.tau-.32)
+        t=-math.pi/2+.54+v*(math.tau-1.08)
         petal=.5+.5*math.cos(12*math.pi*v)
-        u=q*(.19+.15*petal)
+        u=q*(.13+.18*petal)
         x,y,z=profile(t,u,.030+.024*q)
         return t,y,(x,y,z)
     patch("VelvetShadow",12,112,peplum)
