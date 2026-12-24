@@ -6,16 +6,16 @@ No Blender dependency, downloaded art, duplicate skeleton, or runtime mesh build
 import math
 
 COLORS = {
-    "BodiceBlack": (.085,.055,.115,1),
-    "VelvetShadow": (.16,.045,.13,1),
-    "VelvetWine": (.38,.035,.103,1),
-    "VelvetHighlight": (.56,.085,.17,1),
-    "AntiqueGold": (.69,.47,.26,1),
-    "GoldHighlight": (.89,.69,.41,1),
-    "IvoryLace": (.93,.85,.82,1),
-    "BlackLace": (.045,.032,.062,1),
-    "GarnetGem": (.78,.045,.17,1),
-    "CapePlum": (.24,.045,.13,1),
+    "BodiceBlack": (.013,.009,.019,1),
+    "VelvetShadow": (.030,.009,.021,1),
+    "VelvetWine": (.105,.004,.017,1),
+    "VelvetHighlight": (.20,.015,.043,1),
+    "AntiqueGold": (.31,.17,.049,1),
+    "GoldHighlight": (.47,.29,.09,1),
+    "IvoryLace": (.70,.61,.57,1),
+    "BlackLace": (.006,.004,.012,1),
+    "GarnetGem": (.35,.008,.03,1),
+    "CapePlum": (.072,.007,.022,1),
 }
 
 def add_vampire_dress(doc, read, accessor, add_mesh, target_joint,
@@ -30,11 +30,16 @@ def add_vampire_dress(doc, read, accessor, add_mesh, target_joint,
     x0,_,z0 = hips
     pts = read(skirt_primitive["attributes"]["POSITION"])
     ids = [int(v[0]) for v in read(skirt_primitive["indices"])]
-    hem = max(.30,min(min(pts[i][1] for i in ids)+.015,skirt_waist-.34))
+    hem = max(.28,min(min(pts[i][1] for i in ids)-.13,skirt_waist-.45))
     if not (.20 < hem < skirt_waist-.25):
         raise RuntimeError("Vampire dress expected a knee-level original skirt hem")
     mid=(hem+skirt_waist)*.5
-    bust=max(min(target_rest[chest][13]-.085,skirt_waist+.38),skirt_waist+.225)
+    bust=max(min(target_rest[chest][13]-.125,skirt_waist+.34),skirt_waist+.225)
+    chest_x=target_rest[chest][12]
+    chest_z=target_rest[chest][14]
+    def chest_shift(y):
+        alpha=max(0.,min(1.,(y-skirt_waist)/max(.01,bust-skirt_waist)))
+        return ((chest_x-x0)*alpha,(chest_z-z0)*alpha)
     materials={}
     for name,color in COLORS.items():
         materials[name]=len(doc["materials"])
@@ -83,14 +88,18 @@ def add_vampire_dress(doc, read, accessor, add_mesh, target_joint,
                 t=2*math.pi*(i%sides)/sides+phase
                 spike=teeth*max(0.,math.cos((t-phase)*petals))**8
                 scale=1.+spike
-                verts.append((x0+rx*scale*math.cos(t),
+                dx,dz=chest_shift(y) if slot=="top" else (0.,0.)
+                verts.append((x0+dx+rx*scale*math.cos(t),
                               y+teeth*.19*math.cos((t-phase)*petals),
-                              z0+rz*scale*math.sin(t)))
+                              z0+dz+rz*scale*math.sin(t)))
                 bones.append(w);uv.append((i/sides,j/max(1,len(levels)-1)))
         for j in range(len(levels)-1):
             for i in range(sides):
                 a=j*(sides+1)+i;b=a+sides+1
-                faces.extend(((a,b,a+1),(a+1,b,b+1)))
+                if levels[0][0]<levels[-1][0]:
+                    faces.extend(((a,a+1,b),(a+1,b+1,b)))
+                else:
+                    faces.extend(((a,b,a+1),(a+1,b,b+1)))
         emit(slot,material,verts,faces,bones,uv)
     def ribbon(slot,material,points,width,weights):
         verts=[];bones=[];faces=[]
@@ -111,14 +120,14 @@ def add_vampire_dress(doc, read, accessor, add_mesh, target_joint,
         (skirt_waist-.02,.154,.125,0.,1,waist(skirt_waist)),
         (skirt_waist+.15,.140,.11,0.,1,waist(skirt_waist+.15)),
         (bust,.168,.125,0.,1,{chest:.86,spine:.14}),
-        (bust+.085,.148,.106,0.,1,{chest:1.})],48)
+        (bust+.036,.143,.104,0.,1,{chest:1.})],48)
     ring("top","VelvetWine",[
         (skirt_waist+.015,.16,.13,0.,1,waist(skirt_waist)),
         (bust-.065,.169,.13,0.,1,{chest:.8,spine:.2})],48,math.pi/6)
     for y in (skirt_waist+.022,skirt_waist+.12,bust-.025):
         ring("top","AntiqueGold",[(y,.158,.13,0.,1,waist(y)),
                                      (y+.010,.162,.135,0.,1,waist(y+.01))],48)
-    front=z0-.146
+    front=(chest_z+z0)*.5-.13
     for side in (-1,1):
         x=x0+side*.049
         ribbon("top","AntiqueGold",[(x,skirt_waist+.03,front),
@@ -132,10 +141,11 @@ def add_vampire_dress(doc, read, accessor, add_mesh, target_joint,
         a=x0+(-.05 if i%2 else .05)
         b=x0+(.05 if i%2 else -.05)
         ribbon("top","BlackLace",[(a,y,front-.019),(b,y+.027,front-.019)],.007,{spine:.7,pelvis:.3})
-    ring("top","BlackLace",[(bust+.06,.149,.112,0.,1,{chest:1.}),
-                            (bust+.10,.125,.098,0.,1,{chest:1.})],48)
-    brooch("top","AntiqueGold",x0,bust+.065,front-.017,.047,.051,chest)
-    brooch("top","GarnetGem",x0,bust+.065,front-.026,.031,.037,chest)
+    ring("top","BlackLace",[(bust+.017,.148,.109,0.,1,{chest:1.}),
+                            (bust+.054,.121,.092,0.,1,{chest:1.})],48)
+    # A fitted breastbone gem, rather than a floating disk in front of the chest.
+    brooch("top","AntiqueGold",chest_x,bust+.018,chest_z-.13,.039,.045,chest)
+    brooch("top","GarnetGem",chest_x,bust+.018,chest_z-.14,.026,.032,chest)
     # Fitted pointed shoulder pauldrons, lace cuffs, and cape fins.
     for i,side in enumerate((-1,1)):
         arm=upper[i]
@@ -150,9 +160,39 @@ def add_vampire_dress(doc, read, accessor, add_mesh, target_joint,
         ribbon("top","AntiqueGold",paul[:3],.012,{arm:1.})
         brooch("top","GarnetGem",bx+side*.068,ay+.012,az-.028,.018,.026,arm)
         fore=forearms[i]
-        cy=target_rest[fore][13]-.075
-        cx=target_rest[fore][12]
-        cz=target_rest[fore][14]
+        hand=joint[human["leftHand" if side==-1 else "rightHand"]]
+        # Skinned, tapered full sleeves along the existing upper/lower arm chain.
+        control=[target_rest[j][12:15] for j in (arm,fore,hand)]
+        sleeve_vertices=[];sleeve_bones=[];sleeve_faces=[]
+        for row,(p,radius) in enumerate(zip(control,(.076,.064,.052))):
+            prev=control[max(0,row-1)]
+            nxt=control[min(2,row+1)]
+            tangent=[nxt[k]-prev[k] for k in range(3)]
+            length=math.sqrt(sum(v*v for v in tangent)) or 1.
+            tangent=[v/length for v in tangent]
+            along=[0.,0.,1.]
+            projection=sum(a*b for a,b in zip(along,tangent))
+            axis=[along[k]-projection*tangent[k] for k in range(3)]
+            axis_len=math.sqrt(sum(v*v for v in axis)) or 1.
+            axis=[v/axis_len for v in axis]
+            other=[tangent[1]*axis[2]-tangent[2]*axis[1],
+                   tangent[2]*axis[0]-tangent[0]*axis[2],
+                   tangent[0]*axis[1]-tangent[1]*axis[0]]
+            bones={arm:1.} if row==0 else ({arm:.18,fore:.82} if row==1 else {fore:1.})
+            for seg in range(25):
+                theta=(seg%24)*math.pi/12
+                sleeve_vertices.append(tuple(p[k]+radius*(axis[k]*math.cos(theta)+other[k]*math.sin(theta)) for k in range(3)))
+                sleeve_bones.append(bones)
+        for row in range(2):
+            for seg in range(24):
+                a=row*25+seg;b=a+25
+                sleeve_faces.extend(((a,b,a+1),(a+1,b,b+1)))
+        emit("top","BodiceBlack",sleeve_vertices,sleeve_faces,sleeve_bones)
+        # Thin crimson piping follows each forearm; the ivory cuff stays at the wrist.
+        ribbon("top","VelvetWine",[tuple(control[1]),tuple(control[2])],.013,{fore:1.})
+        cy=target_rest[hand][13]+.025
+        cx=target_rest[hand][12]
+        cz=target_rest[hand][14]
         cuff=[];weights=[];faces=[]
         for layer in (0,1):
             for k in range(25):
@@ -174,34 +214,46 @@ def add_vampire_dress(doc, read, accessor, add_mesh, target_joint,
     base=skirt_waist-.024
     ring("bottom","BodiceBlack",[
         (base,.146,.126,0.,1,{pelvis:1.}),
-        (base-.075,.210,.176,0.,1,{pelvis:1.}),
-        (mid,.380,.320,.26,8,{pelvis:1.}),
-        (hem+.047,.405,.343,.19,8,{pelvis:1.}),
-        (hem,.386,.325,.21,8,{pelvis:1.})])
+        (base-.075,.195,.161,0.,1,{pelvis:1.}),
+        (mid,.310,.260,.06,8,{pelvis:1.}),
+        (hem+.048,.333,.275,.065,8,{pelvis:1.}),
+        (hem,.317,.267,.08,8,{pelvis:1.})])
     ring("bottom","AntiqueGold",[
-        (hem+.082,.395,.331,.20,8,{pelvis:1.}),
-        (hem+.067,.400,.341,.20,8,{pelvis:1.})])
+        (hem+.081,.334,.277,.067,8,{pelvis:1.}),
+        (hem+.068,.338,.279,.071,8,{pelvis:1.})])
     ring("bottom","VelvetShadow",[
         (base-.015,.149,.119,0.,1,{pelvis:1.}),
-        (mid+.05,.309,.255,.10,8,{pelvis:1.}),
-        (hem+.012,.334,.28,.13,8,{pelvis:1.})])
+        (mid+.05,.277,.226,.04,8,{pelvis:1.}),
+        (hem+.012,.304,.249,.055,8,{pelvis:1.})])
     ring("bottom","VelvetWine",[
         (base-.01,.145,.117,0.,1,{pelvis:1.}),
-        (mid+.035,.29,.235,.03,8,{pelvis:1.}),
-        (hem+.008,.312,.26,.09,8,{pelvis:1.})])
+        (mid+.035,.266,.218,.025,8,{pelvis:1.}),
+        (hem+.008,.291,.24,.047,8,{pelvis:1.})])
     ring("bottom","AntiqueGold",[
         (base+.03,.157,.133,0.,1,{pelvis:1.}),
         (base+.011,.161,.137,0.,1,{pelvis:1.})])
     for i in range(4):
-        y=hem+.022+i*.065
-        z=z0-(.312-i*.032)
+        y=hem+.022+i*.070
+        z=z0-(.292-i*.028)
         ribbon("bottom","VelvetHighlight",[(x0-.083,y,z),(x0+.083,y,z)],
                .017,{pelvis:1.})
     for side in (-1,1):
         ribbon("bottom","AntiqueGold",[
             (x0+side*.10,base-.022,z0-.14),
-            (x0+side*.19,mid,z0-.264),
-            (x0+side*.28,hem+.063,z0-.32)],.013,{pelvis:1.})
+            (x0+side*.16,mid,z0-.24),
+            (x0+side*.23,hem+.063,z0-.274)],.013,{pelvis:1.})
+    # Sharp eight-point hanging outer skirt panels: triangular, not a balloon hem.
+    for point_index in range(8):
+        theta=2*math.pi*point_index/8
+        def edge(angle,r,y):
+            return (x0+r*math.cos(angle),y,z0+r*math.sin(angle))
+        panel=[
+            edge(theta,.20,base-.07),
+            edge(theta-.23,.28,mid+.035),
+            edge(theta,.46,hem-.075),
+            edge(theta+.23,.28,mid+.035)]
+        emit("bottom","BodiceBlack",panel,[(0,1,2),(0,2,3)],[{pelvis:1.}]*4)
+        ribbon("bottom","AntiqueGold",[panel[0],panel[2]],.010,{pelvis:1.})
     for slot in ("top","bottom"):
         add_mesh("WardrobeVampire"+("Top" if slot=="top" else "Bottom"),
                  [primitive for items in surfaces[slot].values() for primitive in items])
