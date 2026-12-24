@@ -404,3 +404,8 @@ Workflow 120 succeeded: https://github.com/AkitaAttribute/StorageGame/actions/ru
 ## Gothic vampire dress reconstruction — 2026-12-24
 
 The user supplied reference art and an actual in-game creator screenshot showing flat bodice, exposed waistband gap, rounded striped bell underskirt and polygonal cape. Prior workflow 121 succeeded (https://github.com/AkitaAttribute/StorageGame/actions/runs/51527121766) but the rendered appearance did not meet reference. Replaced circular full-body crimson ruffle layers with a dark structural underskirt plus a tapered front-only layered wine-red inset, reshaped scalloped gold-edged continuous panels with a deep front split, increased attached embroidered filigree, built a front-limited tapered corset and overlapping dark waistband. Added front-only inset and ornament mesh regression. Preserve shared original glTF skin, no independent skeleton, no runtime geometry. CI and revised visual renders are explicitly unverified at commit; compare rendered angles and inspect failures.
+
+
+## Vampire rebuild CI 122 failure and follow-up — 2026-12-24
+
+Run 122 (https://github.com/AkitaAttribute/StorageGame/actions/runs/51528990652) failed only test_ornamented_skirt_inset_is_front_only because the GoldFiligree geometry used 984 vertices while regression demanded >1000. Increase each vine spline sampling from 22 to 26 segments, adding actual gold geometry rather than weakening its test. Generator completed and all prior test cases passed; no Godot render or exports from failed run 122. Replacement build unverified pending CI and visual inspection.

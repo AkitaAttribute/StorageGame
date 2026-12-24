@@ -321,7 +321,7 @@ def add_vampire_dress(doc, read, accessor, add_mesh, target_joint,
     # Paint as very thin raised meshes on the surface rather than flat
     # horizontal bands. Both front-facing panels receive their own pattern.
     for center in (.07,.16,.25,.35,.65,.75,.84,.93):
-        patch("GoldFiligree",22,2,
+        patch("GoldFiligree",26,2,
               lambda w,q,c=center:outer(c+.002*(w-.5)+.014*math.sin(q*math.pi*2),
                                          .64+.26*q,.060))
         for side in (-1.,1.):
