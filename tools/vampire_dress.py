@@ -15,7 +15,7 @@ COLORS = {
     "IvoryLace": (.70,.61,.57,1),
     "BlackLace": (.006,.004,.012,1),
     "GarnetGem": (.35,.008,.03,1),
-    "CapePlum": (.072,.007,.022,1),
+    "CapePlum": (.045,.006,.017,1),
     "CorsetWine": (.082,.007,.025,1),
     "WineFold": (.19,.018,.045,1),
     "GoldFiligree": (.71,.46,.22,1),
@@ -225,9 +225,9 @@ def add_vampire_dress(doc, read, accessor, add_mesh, target_joint,
         for layer in range(3):
             for k in range(25):
                 angle=(k%24)*math.pi/12
-                tooth=(.13 if layer else 0.)*max(0.,math.cos(12*angle))**8
-                radius=(.091,.103,.125)[layer]*(1.+tooth)
-                cuff.append((cx+radius*math.cos(angle),cy-layer*.038,cz+radius*math.sin(angle)))
+                tooth=(.10 if layer else 0.)*max(0.,math.cos(12*angle))**8
+                radius=(.083,.091,.102)[layer]*(1.+tooth)
+                cuff.append((cx+radius*math.cos(angle),cy-layer*.022,cz+radius*math.sin(angle)))
                 weights.append({fore:1.})
         for layer in range(2):
             for k in range(24):
@@ -237,13 +237,13 @@ def add_vampire_dress(doc, read, accessor, add_mesh, target_joint,
         # Bat-wing cape: tapered from the shoulder, with two distinct lower
         # teeth and recessed notches. Retain original torso/hip skin and make
         # the trailing points follow the hips rather than rigid chest motion.
-        fin=[(x0+side*.115,bust+.005,z0+.107),
-             (x0+side*.250,bust-.145,z0+.155),
-             (x0+side*.425,skirt_waist-.240,z0+.210),
-             (x0+side*.455,hem-.075,z0+.195),
-             (x0+side*.340,hem+.075,z0+.205),
-             (x0+side*.300,hem-.028,z0+.210),
-             (x0+side*.235,skirt_waist-.235,z0+.145)]
+        fin=[(x0+side*.130,bust+.005,z0+.107),
+             (x0+side*.220,bust-.145,z0+.155),
+             (x0+side*.310,skirt_waist-.240,z0+.210),
+             (x0+side*.355,hem-.055,z0+.195),
+             (x0+side*.275,hem+.135,z0+.205),
+             (x0+side*.245,hem-.035,z0+.210),
+             (x0+side*.185,skirt_waist-.235,z0+.145)]
         finweights=[{chest:1.},{chest:.78,pelvis:.22},
                     {chest:.34,pelvis:.66},{pelvis:1.},
                     {pelvis:1.},{pelvis:1.},{chest:.18,pelvis:.82}]

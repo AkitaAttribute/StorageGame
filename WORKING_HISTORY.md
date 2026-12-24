@@ -419,3 +419,8 @@ Run 123 completed successfully: https://github.com/AkitaAttribute/StorageGame/ac
 ## Vampire dress sleeve and bat-cape fidelity pass — 2026-12-24
 
 Workflow 124 succeeded: https://github.com/AkitaAttribute/StorageGame/actions/runs/51529933902 ; actual front/side/back and walk renders downloaded and reviewed. Corset now looks closer with lacing and gold floral panels, although filigree remains larger/coarser than reference. Remaining defects: triangular cape panels and invisible off-white wrist ruffles (previous cuff radii smaller than sleeves, concealing the lace). Add doubled, expanded three-ring ivory lace cuffs with radius outside black sleeve; replace straight rectangular cape fin with two pointed bat-wing ends and notches, smoothly weighted toward pelvis at lower cape. Reduce oversized gold curls. New workflow unverified at commit time; require CI, Android/Windows exports, preview manifest, and rendered comparison.
+
+
+## Vampire dress cape/cuff render correction — 2026-12-24
+
+Run 125 reached wardrobe capture successfully; actual front, side and walking screenshot inspected. New cape strips proved oversized and slab-like, and 0.125m cuff ring radius made white rectangles around walking wrists. Narrow the cape wings to at most 0.355m off center, reduce cape material brightness and introduce tighter V-notches; shrink ivory cuff radii to 0.083/0.091/0.102m, shorten vertical flounce. This specifically addresses failures observed in generated images, not only automated coverage gates. Candidate CI and image results pending.
