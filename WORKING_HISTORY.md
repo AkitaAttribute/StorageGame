@@ -389,3 +389,8 @@ Run 107 / app 108 candidate: both full navigation round trips passed and hem tim
 ## Vampire-dress silhouette and failed CI repair — 2026-12-24
 
 User supplied front/side/back vampire pixel-art reference and requested a higher-fidelity dress with verified builds and renders. Previous main commit 69653845003f2634cedb7bc66cc4737d6f1713de failed workflow run 51524898829 at Python vampire synthetic rig test: KeyError leftUpperLeg in fixture without leg joints. Preserve real rig hip-to-leg skirt deformation; fall back to pelvis only for reduced synthetic rigs. Added regression coverage request to future work: visual comparison must validate front layered wine ruffles, shorter scalloped black overskirt, gold trim, fitted upper bodice and sleeves. Candidate build outcome unverified at commit time.
+
+
+## Vampire-dress CI retry — 2026-12-24
+
+Workflow run 119 (https://github.com/AkitaAttribute/StorageGame/actions/runs/51526052482) failed synthetic rig test ZeroDivisionError when both absent leg joints fall back to the same pelvis index: dictionary duplicate keys collapsed into a zero-weight pelvis. Accumulate skin weights for duplicate joint indices rather than overwriting. This preserves weights for full rigs and makes reduced fixtures sum to one. Candidate build outcome pending.

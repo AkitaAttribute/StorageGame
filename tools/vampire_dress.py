@@ -218,7 +218,10 @@ def add_vampire_dress(doc, read, accessor, add_mesh, target_joint,
     def cloth(t,y):
         fade=max(0.,min(1.,(base-y)/length))**1.5*.38
         left=.5+.5*math.cos(t)
-        return {pelvis:1.-fade,legs[0]:fade*left,legs[1]:fade*(1.-left)}
+        weights={pelvis:1.-fade}
+        weights[legs[0]]=weights.get(legs[0],0.)+fade*left
+        weights[legs[1]]=weights.get(legs[1],0.)+fade*(1.-left)
+        return weights
     def profile(t,u,offset=0.):
         rx=.145+.205*math.sin(u*math.pi*.48)
         rz=.125+.165*math.sin(u*math.pi*.48)
