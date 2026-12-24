@@ -35,6 +35,8 @@ static func region_for(material_name: String) -> String:
         return "Connections / waist"
     if n.contains("wardrobebody") or n.contains("_body_"):
         return "Body / skin"
+    if n.contains("wardrobevampire"):
+        return "Tops" if n.contains("bodice") or n.contains("garnet") or n.contains("ivory") else "Bottoms"
     if n.contains("wardrobetop") or n.contains("wardrobeopenhoodie") or n.contains("_tops_"):
         return "Tops"
     if n.contains("wardrobebottom") or n.contains("wardrobelayeredskirt") or n.contains("_bottoms_"):

@@ -1649,6 +1649,11 @@ func _smoke() -> void:
                 push_error("Independent wardrobe combination failed")
                 get_tree().quit(1)
                 return
+    # Both generated halves must bind to the existing live skeleton.
+    if not wardrobe.choose("top","vampire") or not wardrobe.choose("bottom","vampire"):
+        push_error("Vampire dress could not be equipped")
+        get_tree().quit(1)
+        return
     for variant in wardrobe.variants.values():
         var garment_node := variant as MeshInstance3D
         if garment_node.skin == null or garment_node.get_node_or_null(garment_node.skeleton) != retargeter.target:

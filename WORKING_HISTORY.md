@@ -1,8 +1,19 @@
 # StorageGame — Working history
 
-Last updated: 2026-12-21.
+Last updated: 2026-12-24.
 
 This is the chronological technical handoff and development record. Follow [CHATGPT_README.md](CHATGPT_README.md) for mandatory standing instructions. Earlier sections describe historical states, not current priorities; verify the current branch and latest published release. Preserve the chronological record rather than rewriting past results.
+
+## 2026-12-24 — Procedural vampire dress (first implementation)
+
+Added original glTF garment geometry to Shino's existing target skin, with
+pointed eight-lobed knee-length skirt, layered wine/black velvet, gold piping,
+laced corset and eyelets, shoulder pauldrons, ivory cuffs, gemstone brooch,
+and cape panels. Build-time generator is deterministic Python and the pieces
+are selectable as top/bottom outfit variants. Source structural geometry
+check completed locally; no Godot executable available locally. CI and visual
+animation clearance are unverified at push time. Prior successful baseline:
+https://github.com/AkitaAttribute/StorageGame/actions/runs/50779909409 .
 
 ## 2026-12-21 — Repeatable detailed refrigerator, startup preparation and generated-asset registry
 

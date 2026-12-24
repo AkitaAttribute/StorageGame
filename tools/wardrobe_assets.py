@@ -787,6 +787,11 @@ def add_wardrobe(doc, raw_bin, cache):
             raise RuntimeError("Invalid coverage mask "+mask)
         add_mesh("WardrobeBody"+mask,kept_primitives)
         print("WARDROBE_BODY_MASK",mask,"removed",removed,"retained",retained,"waist",waist,"hood_bottom",hood_bottom)
+    # Use the exact skinned target avatar, not an independent prop/rig.
+    from vampire_dress import add_vampire_dress
+    add_vampire_dress(doc, lambda i: read(doc,buf,i), accessor, add_mesh,
+                      target_joint, target_human, target_rest, hips,
+                      skirt_waist, skirt_prim)
     buf.extend(b"\0"*((-len(buf))%4))
     doc["buffers"][0]["byteLength"]=len(buf)
     return struct.pack("<II",len(buf),0x004E4942)+buf

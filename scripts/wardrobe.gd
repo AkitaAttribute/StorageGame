@@ -1,8 +1,8 @@
 extends RefCounted
 ## Separate slots, stable item IDs, and one shared animated skeleton.
 const CATALOG := {
-    "top": [{"id":"original","label":"Original uniform"},{"id":"uniform","label":"Shibu uniform"},{"id":"hoodie","label":"Casual hoodie"}],
-    "bottom": [{"id":"original","label":"Original skirt"},{"id":"uniform","label":"Shibu skirt"},{"id":"trousers","label":"Casual trousers"}],
+    "top": [{"id":"original","label":"Original uniform"},{"id":"uniform","label":"Shibu uniform"},{"id":"hoodie","label":"Casual hoodie"},{"id":"vampire","label":"Vampire bodice"}],
+    "bottom": [{"id":"original","label":"Original skirt"},{"id":"uniform","label":"Shibu skirt"},{"id":"trousers","label":"Casual trousers"},{"id":"vampire","label":"Vampire pointed skirt"}],
 }
 const FUTURE_SLOTS := ["arm","hand","face","leg","feet"]
 var selected: Dictionary = {"top":"original","bottom":"original"}
@@ -12,6 +12,8 @@ var trouser_body: MeshInstance3D
 var hoodie_body: MeshInstance3D
 var both_body: MeshInstance3D
 var layered_skirts: Dictionary = {}
+var vampire_top: MeshInstance3D
+var vampire_bottom: MeshInstance3D
 var open_hoodie: MeshInstance3D
 var waist_lining: MeshInstance3D
 var waist_facing: MeshInstance3D
@@ -61,6 +63,13 @@ func setup(avatar: Node3D) -> void:
                 trouser_body = mesh_node
                 mesh_node.hide()
                 continue
+            if name.contains("wardrobevampire"):
+                if str(mesh_node.name).to_lower().contains("wardrobevampiretop"):
+                    vampire_top = mesh_node
+                elif str(mesh_node.name).to_lower().contains("wardrobevampirebottom"):
+                    vampire_bottom = mesh_node
+                mesh_node.hide()
+                continue
             var variant := ""
             for key in ["topuniform","tophoodie","bottomuniform","bottomtrousers"]:
                 if name.contains("wardrobe"+key):
@@ -81,7 +90,11 @@ func setup(avatar: Node3D) -> void:
                 slot = "skin"
             if not slot.is_empty():
                 originals[slot].append({"node":mesh_node,"index":i})
-    ready = variants.size()==4 and is_instance_valid(waist_facing) and is_instance_valid(waist_lining) and is_instance_valid(open_hoodie) and layered_skirts.size()==2 and is_instance_valid(hoodie_body) and is_instance_valid(both_body) and is_instance_valid(trouser_body) and not originals["skin"].is_empty() and not originals["top"].is_empty() and not originals["bottom"].is_empty()
+    if is_instance_valid(vampire_top):
+        variants["topvampire"] = vampire_top
+    if is_instance_valid(vampire_bottom):
+        variants["bottomvampire"] = vampire_bottom
+    ready = variants.size()==6 and is_instance_valid(waist_facing) and is_instance_valid(waist_lining) and is_instance_valid(open_hoodie) and layered_skirts.size()==2 and is_instance_valid(hoodie_body) and is_instance_valid(both_body) and is_instance_valid(trouser_body) and not originals["skin"].is_empty() and not originals["top"].is_empty() and not originals["bottom"].is_empty()
     print("WARDROBE_READY ",ready," variants=",variants.keys()," originals=",originals.keys())
     apply()
 
