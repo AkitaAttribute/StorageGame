@@ -414,3 +414,8 @@ Run 122 (https://github.com/AkitaAttribute/StorageGame/actions/runs/51528990652)
 ## Vampire dress final corset/peplum and filigree candidate — 2026-12-24
 
 Run 123 completed successfully: https://github.com/AkitaAttribute/StorageGame/actions/runs/51529276349 ; imported generated renders. Confirmed front-only layered burgundy and the side/back dark skirt. Reference discrepancy remains: plain broad peplum and horizontal corset bars, embroidery rendered as tiny sparse lines. Remove the full torso gold rings and replace with fitted front seam piping, visibly crossed gold corset lacing, widen peplum front opening and shorten its points, broaden filigree strip widths and add paired gold scroll leaves. Candidate run unverified until CI and actual rendered views. Rigging and geometry test constraints unchanged.
+
+
+## Vampire dress sleeve and bat-cape fidelity pass — 2026-12-24
+
+Workflow 124 succeeded: https://github.com/AkitaAttribute/StorageGame/actions/runs/51529933902 ; actual front/side/back and walk renders downloaded and reviewed. Corset now looks closer with lacing and gold floral panels, although filigree remains larger/coarser than reference. Remaining defects: triangular cape panels and invisible off-white wrist ruffles (previous cuff radii smaller than sleeves, concealing the lace). Add doubled, expanded three-ring ivory lace cuffs with radius outside black sleeve; replace straight rectangular cape fin with two pointed bat-wing ends and notches, smoothly weighted toward pelvis at lower cape. Reduce oversized gold curls. New workflow unverified at commit time; require CI, Android/Windows exports, preview manifest, and rendered comparison.

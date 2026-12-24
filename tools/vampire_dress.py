@@ -222,22 +222,34 @@ def add_vampire_dress(doc, read, accessor, add_mesh, target_joint,
         cx=target_rest[hand][12]
         cz=target_rest[hand][14]
         cuff=[];weights=[];faces=[]
-        for layer in (0,1):
+        for layer in range(3):
             for k in range(25):
                 angle=(k%24)*math.pi/12
-                tooth=(.11 if layer else 0.)*max(0.,math.cos(12*angle))**8
-                radius=(.055 if not layer else .073)*(1.+tooth)
-                cuff.append((cx+radius*math.cos(angle),cy-layer*.031,cz+radius*math.sin(angle)))
+                tooth=(.13 if layer else 0.)*max(0.,math.cos(12*angle))**8
+                radius=(.091,.103,.125)[layer]*(1.+tooth)
+                cuff.append((cx+radius*math.cos(angle),cy-layer*.038,cz+radius*math.sin(angle)))
                 weights.append({fore:1.})
-        for k in range(24):
-            a=k;b=k+25;faces.extend(((a,b,a+1),(a+1,b,b+1)))
+        for layer in range(2):
+            for k in range(24):
+                a=layer*25+k;b=a+25
+                faces.extend(((a,b,a+1),(a+1,b,b+1)))
         emit("top","IvoryLace",cuff,faces,weights)
-        fin=[(x0+side*.13,bust-.02,z0+.085),
-             (x0+side*.27,bust-.23,z0+.115),
-             (x0+side*.37,skirt_waist-.20,z0+.13),
-             (x0+side*.31,skirt_waist-.34,z0+.12)]
-        emit("top","CapePlum",fin,[(0,1,2),(0,2,3)],[{chest:.4,pelvis:.6}]*4)
-        ribbon("top","AntiqueGold",fin[:3],.012,{chest:.4,pelvis:.6})
+        # Bat-wing cape: tapered from the shoulder, with two distinct lower
+        # teeth and recessed notches. Retain original torso/hip skin and make
+        # the trailing points follow the hips rather than rigid chest motion.
+        fin=[(x0+side*.115,bust+.005,z0+.107),
+             (x0+side*.250,bust-.145,z0+.155),
+             (x0+side*.425,skirt_waist-.240,z0+.210),
+             (x0+side*.455,hem-.075,z0+.195),
+             (x0+side*.340,hem+.075,z0+.205),
+             (x0+side*.300,hem-.028,z0+.210),
+             (x0+side*.235,skirt_waist-.235,z0+.145)]
+        finweights=[{chest:1.},{chest:.78,pelvis:.22},
+                    {chest:.34,pelvis:.66},{pelvis:1.},
+                    {pelvis:1.},{pelvis:1.},{chest:.18,pelvis:.82}]
+        emit("top","CapePlum",fin,
+             [(0,k,k+1) for k in range(1,len(fin)-1)],finweights)
+        ribbon("top","AntiqueGold",fin[:4],.007,{chest:.5,pelvis:.5})
     # Reference: exposed wine-red ruffles beneath a curved, open-front
     # embroidered overskirt. All trim shares the same deformation field.
     base=skirt_waist-.024
@@ -339,10 +351,10 @@ def add_vampire_dress(doc, read, accessor, add_mesh, target_joint,
     for center in (.055,.16,.84,.945):
         for handed in (-1.,1.):
             patch("GoldFiligree",24,3,
-                  lambda w,q,c=center,h=handed:outer(c+.008*(w-.5)+h*.032*math.sin(q*math.pi),
+                  lambda w,q,c=center,h=handed:outer(c+.005*(w-.5)+h*.022*math.sin(q*math.pi),
                                                       .50+.30*q,.072))
             patch("AntiqueGold",13,3,
-                  lambda w,q,c=center,h=handed:outer(c+h*(.012+.035*q)+.006*(w-.5),
+                  lambda w,q,c=center,h=handed:outer(c+h*(.012+.025*q)+.005*(w-.5),
                                                       .68+.13*math.sin(q*math.pi),.073))
     # Short pointed waist flaps; exclude the front center so the inset
     # remains visible above its top ruffle.
