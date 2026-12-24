@@ -248,12 +248,13 @@ def add_vampire_dress(doc, read, accessor, add_mesh, target_joint,
         def edge(angle,r,y):
             return (x0+r*math.cos(angle),y,z0+r*math.sin(angle))
         panel=[
-            edge(theta,.20,base-.07),
-            edge(theta-.23,.28,mid+.035),
-            edge(theta,.46,hem-.075),
-            edge(theta+.23,.28,mid+.035)]
+            edge(theta,.22,base-.075),
+            edge(theta-.32,.29,mid+.035),
+            edge(theta,.365,hem-.045),
+            edge(theta+.32,.29,mid+.035)]
         emit("bottom","BodiceBlack",panel,[(0,1,2),(0,2,3)],[{pelvis:1.}]*4)
-        ribbon("bottom","AntiqueGold",[panel[0],panel[2]],.010,{pelvis:1.})
+        # No longitudinal ribbon: it read as a detached metal spear in render.
+        ribbon("bottom","AntiqueGold",[panel[1],panel[2],panel[3]],.008,{pelvis:1.})
     for slot in ("top","bottom"):
         add_mesh("WardrobeVampire"+("Top" if slot=="top" else "Bottom"),
                  [primitive for items in surfaces[slot].values() for primitive in items])
