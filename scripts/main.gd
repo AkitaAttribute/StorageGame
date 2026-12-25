@@ -132,6 +132,8 @@ func _ready() -> void:
         call_deferred("_smoke")
     elif "--wardrobe-visual" in OS.get_cmdline_user_args():
         call_deferred("_wardrobe_visual")
+    elif "--startup-menu-smoke" in OS.get_cmdline_user_args():
+        call_deferred("_startup_menu_smoke")
 
 func show_menu() -> void:
     var canvas := CanvasLayer.new()
@@ -183,12 +185,15 @@ func show_menu() -> void:
             check_button.pressed.connect(func(): updater.call("check_now"))
             column.add_child(check_button)
 
-    # Full-screen, input-blocking loading presentation. It is visible before
-    # the first frame, while update negotiation is still outstanding.
+    # Keep start buttons visible while updates and models initialize.
     asset_loading_overlay = Control.new()
-    asset_loading_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
-    asset_loading_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    asset_loading_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    asset_loading_overlay.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
     menu.add_child(asset_loading_overlay)
+    asset_loading_overlay.offset_left = 24.0
+    asset_loading_overlay.offset_right = -24.0
+    asset_loading_overlay.offset_top = -165.0
+    asset_loading_overlay.offset_bottom = -12.0
     var cover := ColorRect.new()
     cover.color = Color(0.055, 0.075, 0.095)
     cover.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -295,6 +300,49 @@ func _prepare_startup_assets() -> void:
     for start_button in menu_start_buttons:
         start_button.disabled = start_button.text == "Continue" and Saves.latest().is_empty()
     print("ASSET_PREPARATION_PASS ", generated_definitions.size(), " generated models")
+
+func _startup_menu_smoke() -> void:
+    await get_tree().process_frame
+    if not is_instance_valid(menu) or not menu.is_visible_in_tree() or menu_start_buttons.size() != 2:
+        push_error("STARTUP_MENU_FAIL: New Game / Continue menu was not created")
+        get_tree().quit(1)
+        return
+    var new_button: Button = menu_start_buttons[0]
+    if new_button.text != "New Game" or not new_button.is_visible_in_tree():
+        push_error("STARTUP_MENU_FAIL: New Game is not displayed")
+        get_tree().quit(1)
+        return
+    if asset_loading_overlay.get_global_rect().intersects(new_button.get_global_rect()):
+        push_error("STARTUP_MENU_FAIL: loader obscures the New Game button")
+        get_tree().quit(1)
+        return
+    # Exercise startup completion even when update negotiation stalls.
+    var patch_updater: Node = get_node_or_null("PatchableUpdater")
+    if patch_updater != null and not asset_prepare_started:
+        patch_updater.call("_finish_startup_after_timeout")
+    if not await _wait_for_startup_assets() or new_button.disabled or asset_loading_overlay.visible:
+        push_error("STARTUP_MENU_FAIL: startup did not enable New Game and dismiss loading")
+        get_tree().quit(1)
+        return
+    await get_tree().process_frame
+    if DisplayServer.get_name() != "headless":
+        await RenderingServer.frame_post_draw
+        var picture: Image = get_viewport().get_texture().get_image()
+        if picture == null or picture.is_empty():
+            push_error("STARTUP_MENU_FAIL: no visible viewport image")
+            get_tree().quit(1)
+            return
+        var corner: Color = picture.get_pixel(5, 5)
+        if corner.r > 0.3 or corner.g > 0.3 or corner.b > 0.3:
+            push_error("STARTUP_MENU_FAIL: rendered viewport still shows blue clear color")
+            get_tree().quit(1)
+            return
+        if picture.save_png("/tmp/storage-startup-menu.png") != OK:
+            push_error("STARTUP_MENU_FAIL: could not save viewport verification")
+            get_tree().quit(1)
+            return
+    print("STARTUP_MENU_SMOKE_PASS menu_visible=true new_game_enabled=true assets_ready=true")
+    get_tree().quit(0)
 
 func _wait_for_startup_assets() -> bool:
     if not asset_prepare_started:

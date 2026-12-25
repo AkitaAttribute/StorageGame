@@ -104,6 +104,25 @@ jobs:
           grep -F GENERATED_ASSET_SMOKE_PASS /tmp/generated-asset-smoke.log
           if grep -E "SCRIPT ERROR:|Parse Error:|Compile Error:|ERROR:" /tmp/generated-asset-smoke.log; then exit 1; fi
 
+      - name: Visible startup menu regression test
+        shell: bash
+        run: |
+          set -euo pipefail
+          export XDG_DATA_HOME="$(mktemp -d)"
+          timeout 90s xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 godot --path . --resolution 960x540 -- --startup-menu-smoke 2>&1 | tee /tmp/storage-menu.log
+          grep -F STARTUP_MENU_SMOKE_PASS /tmp/storage-menu.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|Compile Error:|ERROR:' /tmp/storage-menu.log; then exit 1; fi
+          test -s /tmp/storage-startup-menu.png
+
+      - name: Upload startup menu screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Startup-menu-visual-${{ github.sha }}
+          path: /tmp/storage-startup-menu.png
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: Runtime smoke test
         shell: bash
         run: |
@@ -333,6 +352,56 @@ jobs:
           print(json.dumps(manifest, indent=2))
           PY
 
+      - name: Upload pending preview for Windows native verification
+        uses: actions/upload-artifact@v4
+        with:
+          name: StorageGame-Publish-${{ github.sha }}
+          path: |
+            build/StorageGame.exe
+            build/StorageGame-Android.apk
+            build/StorageGame-*-build-*-run-*-attempt-*.pck
+            build/manifest.json
+          if-no-files-found: error
+          retention-days: 14
+
+  windows-startup:
+    needs: build-windows
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - name: Download exported Windows executable
+        uses: actions/download-artifact@v4
+        with:
+          name: StorageGame-Windows-${{ github.sha }}
+          path: build
+      - name: Run native Windows startup-menu test from exported EXE
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $exe = (Resolve-Path "build/StorageGame.exe").Path
+          $p = Start-Process -FilePath $exe -ArgumentList @("--headless", "--", "--startup-menu-smoke") -NoNewWindow -PassThru -RedirectStandardOutput startup-out.log -RedirectStandardError startup-err.log
+          if (-not $p.WaitForExit(180000)) {
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+            throw "Windows exported game hung before the start menu"
+          }
+          $out = (Get-Content startup-out.log -Raw -ErrorAction SilentlyContinue) + "`n" + (Get-Content startup-err.log -Raw -ErrorAction SilentlyContinue)
+          Write-Output $out
+          if ($p.ExitCode -ne 0 -or $out -notmatch "STARTUP_MENU_SMOKE_PASS" -or $out -match "SCRIPT ERROR:|Parse Error:|Compile Error:|ERROR:") {
+            throw "Native Windows start menu regression failed (exit code $($p.ExitCode))"
+          }
+
+  publish-preview:
+    needs: [build-windows, windows-startup]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Download verified preview artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: StorageGame-Publish-${{ github.sha }}
+          path: build
       - name: Publish public preview resource packs
         shell: bash
         env:

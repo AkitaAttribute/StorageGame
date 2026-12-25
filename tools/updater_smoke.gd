@@ -15,6 +15,18 @@ func check(condition: bool, message: String) -> bool:
 func run_test() -> void:
     if not check(Updater.valid_sha256("89b3d51f362c6419ddbf09ed2f89302bd61bc16baca42ab5c570e1522682b683") and Updater.valid_sha256("f".repeat(64)) and not Updater.valid_sha256("g".repeat(64)) and not Updater.valid_sha256("0".repeat(63)), "Manifest SHA-256 string validation failed"):
         return
+    # A stalled request must release the gate once, not wait for network.
+    var timeout_updater := Updater.new()
+    var startup_results: Array[bool] = []
+    timeout_updater.startup_check_finished.connect(func(available: bool) -> void:
+        startup_results.append(available)
+    )
+    root.add_child(timeout_updater)
+    timeout_updater._finish_startup_after_timeout()
+    timeout_updater._finish_startup_after_timeout()
+    if not check(startup_results == [false], "Startup timeout did not release the loading gate exactly once"):
+        return
+    timeout_updater.queue_free()
     var updater := Updater.new()
     root.add_child(updater)
     var folder := ProjectSettings.globalize_path(Updater.UPDATE_DIR)

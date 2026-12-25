@@ -1,8 +1,12 @@
 # StorageGame — Working history
 
-Last updated: 2026-12-24.
+Last updated: 2026-12-25.
 
 This is the chronological technical handoff and development record. Follow [CHATGPT_README.md](CHATGPT_README.md) for mandatory standing instructions. Earlier sections describe historical states, not current priorities; verify the current branch and latest published release. Preserve the chronological record rather than rewriting past results.
+
+## 2026-12-25 — Windows startup visibility and exported-EXE tests
+
+User reports the Windows EXE shows a blue-ish background instead of the start menu. Inspected current main: the new/continue buttons exist, but a full-screen opaque blue-tinted loading cover deliberately hides them until the updater and generated assets complete; the manifest request has up to 20 seconds per try plus retries. Moved the loading status to a bottom panel, preserving button disabling until models load, and added a 12-second startup manifest watchdog with request cancellation to release the startup gate if the request stalls. Existing updater error handler already emits startup completion; the watchdog addresses in-flight network waits. Added Godot startup-menu smoke covering menu visibility, loader overlap, asset readiness and enabled New Game; on rendered CI Xvfb run it saves a viewport screenshot and rejects the original blue clear color. Added a native Windows runner to execute the exported EXE in headless menu-test mode; moved public preview publishing behind successful Windows and Linux smoke checks. Extended updater timeout regression. Latest previous build 131 was still in progress when inspected (https://github.com/AkitaAttribute/StorageGame/actions/runs/51721762654). New CI pending.
 
 ## 2026-12-25 — Roll-up row smoke initialization correction
 
