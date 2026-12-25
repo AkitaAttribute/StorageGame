@@ -4,6 +4,10 @@ Last updated: 2026-12-24.
 
 This is the chronological technical handoff and development record. Follow [CHATGPT_README.md](CHATGPT_README.md) for mandatory standing instructions. Earlier sections describe historical states, not current priorities; verify the current branch and latest published release. Preserve the chronological record rather than rewriting past results.
 
+## 2026-12-24 — Separate row of new rolling-door storage units
+
+Added four instances of the existing procedural corrugated roll-up storage unit along x=10, z=-12..-2.55, with their entrances facing +X, separate from the legacy units at x=-13. Each has an independent door, collision, movement safety and persistent save ID. Retained the standalone rollup_00 prototype; smoke test now resolves it by ID and checks the new row count, spacing and interaction registry. Previous main build 129 passed: https://github.com/AkitaAttribute/StorageGame/actions/runs/51536228604 . New build pending verification at push.
+
 ## 2026-12-24 — Procedural vampire dress (first implementation)
 
 **Skirt trim correction:** Refined build f1c46c8 passed all CI including 49 rendered wardrobe views, tests, Windows and Android exports: https://github.com/AkitaAttribute/StorageGame/actions/runs/51520479571 . Actual screenshots showed eight long gold 'spear' projections at the pointed hem. Shortened panel points, widened fabric panels, and switched trim to follow the panel edge rather than the centerline; new build unverified at push time.

@@ -72,6 +72,7 @@ var movement_joystick: Control
 var stepped_last_frame := false
 var reference_unit_height := 2.4
 var rollup_unit: Node3D
+var rollup_units: Array[Node3D] = []
 var household: HouseholdProps
 var generated_definitions: Array[Dictionary] = []
 var changed_generated: Array[String] = []
@@ -393,6 +394,7 @@ func start_game(data: Dictionary) -> void:
     for i in range(4):
         make_unit("unit_%02d" % i, Vector3(-13.0, 0, -4.5 + i * 3.15))
     make_rollup_unit(facility)
+    make_rollup_row()
     player = CharacterBody3D.new()
     player.name = "Player"
     player.collision_mask = 3
@@ -634,6 +636,26 @@ func make_rollup_unit(facility: Node3D) -> void:
     rollup_unit = unit
     doors.append({"id": "rollup_00", "node": unit, "player": unit.animator, "blocker": unit.blocker, "open": opened, "busy": false})
     print("ROLLUP_UNIT placement=", chosen, " height=", reference_unit_height)
+
+# A separate row of modern roll-up units, offset from the existing imported
+# row. Doors face +X, with a dedicated clear aisle and independent save IDs.
+func make_rollup_row() -> void:
+    const ROW_COUNT := 4
+    const ROW_X := 10.0
+    const ROW_FIRST_Z := -12.0
+    const ROW_PITCH := 3.15
+    for i in range(ROW_COUNT):
+        var id := "rollup_row_%02d" % i
+        var unit := ROLLUP_SCENE.instantiate()
+        unit.name = id
+        world.add_child(unit)
+        unit.position = Vector3(ROW_X, 0.0, ROW_FIRST_Z + i * ROW_PITCH)
+        unit.rotation.y = PI / 2.0
+        var opened := bool(state.get("doors", {}).get(id, false))
+        unit.build(reference_unit_height, opened)
+        rollup_units.append(unit)
+        doors.append({"id": id, "node": unit, "player": unit.animator, "blocker": unit.blocker, "open": opened, "busy": false})
+    print("ROLLUP_ROW count=", ROW_COUNT, " x=", ROW_X)
 
 func create_hud() -> void:
     var layer := CanvasLayer.new()
@@ -1219,6 +1241,8 @@ func _physics_process(delta: float) -> void:
         direction *= lerpf(0.48, 1.0, alignment)
     if is_instance_valid(rollup_unit):
         direction = rollup_unit.filter_player_motion(player, direction, PLAYER_CAPSULE_HEIGHT, PLAYER_CAPSULE_RADIUS)
+    for unit in rollup_units:
+        direction = unit.filter_player_motion(player, direction, PLAYER_CAPSULE_HEIGHT, PLAYER_CAPSULE_RADIUS)
     var grounded := player.is_on_floor() or stepped_last_frame
     var previous_position := player.position
     player.velocity.x = direction.x * SPEED
@@ -1241,6 +1265,9 @@ func _physics_process(delta: float) -> void:
         # the capsule inside a suddenly enlarged shape.
         rollup_unit.push_player(player, delta, PLAYER_CAPSULE_HEIGHT, PLAYER_CAPSULE_RADIUS)
         rollup_unit.advance_door(delta)
+    for unit in rollup_units:
+        unit.push_player(player, delta, PLAYER_CAPSULE_HEIGHT, PLAYER_CAPSULE_RADIUS)
+        unit.advance_door(delta)
     var height_change := player.position.y - previous_position.y
     if grounded and absf(height_change) > 0.025:
         visual_step_offset = clampf(visual_step_offset - height_change, -0.30, 0.30)
@@ -1443,7 +1470,7 @@ func use_nearby() -> void:
     var opening := not bool(door["open"])
     var node: Node3D = door["node"]
     var local := node.to_local(player.position)
-    var rolling := node == rollup_unit
+    var rolling := node == rollup_unit or rollup_units.has(node)
     if not rolling and not opening and absf(local.z - 1.42) < 0.55 and absf(local.x) < 1.6:
         return
     var clip := named_animation(ap, "open" if opening else "close")
@@ -1452,7 +1479,7 @@ func use_nearby() -> void:
     door["busy"] = true
     var blocker: StaticBody3D = door["blocker"]
     if rolling:
-        rollup_unit.start_door_motion(opening)
+        node.start_door_motion(opening)
     elif not opening:
         blocker.set_deferred("collision_layer", 1)
     ap.stop()
@@ -1462,7 +1489,7 @@ func use_nearby() -> void:
     door["open"] = opening
     door["busy"] = false
     if rolling:
-        rollup_unit.stop_door_motion()
+        node.stop_door_motion()
     else:
         blocker.set_deferred("collision_layer", 0 if opening else 1)
     state["doors"][door["id"]] = opening
@@ -2359,8 +2386,35 @@ func _smoke() -> void:
         push_error("Door interaction or persistence failed")
         get_tree().quit(1)
         return
+    # The new roll-up row must be separate, non-overlapping, and interactive.
+    if rollup_units.size() != 4:
+        push_error("Separate roll-up row count mismatch")
+        get_tree().quit(1)
+        return
+    for i in range(rollup_units.size()):
+        var row_unit: Node3D = rollup_units[i]
+        if row_unit.position.x < 5.0 or row_unit.position.distance_to(rollup_unit.position) < 3.2:
+            push_error("Roll-up row was not separated from the existing units")
+            get_tree().quit(1)
+            return
+        if i > 0 and absf(row_unit.position.z - rollup_units[i - 1].position.z) < 3.0:
+            push_error("Adjacent roll-up row units overlap")
+            get_tree().quit(1)
+            return
+        if not doors.any(func(door: Dictionary) -> bool: return door["id"] == row_unit.name and door["node"] == row_unit):
+            push_error("Roll-up row door missing from interaction registry")
+            get_tree().quit(1)
+            return
     # Exercise the new door through the same interaction and save pipeline.
-    var roll_index := doors.size() - 1
+    var roll_index := -1
+    for i in range(doors.size()):
+        if doors[i]["id"] == "rollup_00":
+            roll_index = i
+            break
+    if roll_index < 0:
+        push_error("Roll-up prototype not registered")
+        get_tree().quit(1)
+        return
     nearby = roll_index
     use_nearby()
     elapsed = 0.0
