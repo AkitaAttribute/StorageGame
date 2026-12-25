@@ -4,6 +4,10 @@ Last updated: 2026-12-25.
 
 This is the chronological technical handoff and development record. Follow [CHATGPT_README.md](CHATGPT_README.md) for mandatory standing instructions. Earlier sections describe historical states, not current priorities; verify the current branch and latest published release. Preserve the chronological record rather than rewriting past results.
 
+## 2026-12-25 — Correct exported-preload static regression matcher
+
+Adjusted test regex quoting so it matches excluded tools preloads rather than literal escape sequences. Previous push run 135 superseded; same Windows export fix remains the target of next CI.
+
 ## 2026-12-25 — Fix Windows packaged main script parse error
 
 Native Windows verbose logs from run 134 identified the root cause: parse-time `preload("res://tools/wardrobe_layer_check.gd")` at scripts/main.gd:2703 even though export_presets.cfg excludes tools/*, causing the entire main script to fail before _ready and leaving only blue clear color. Switched the wardrobe-only visual verifier to a runtime load inside the non-exported `--wardrobe-visual` test function, with an explicit missing-file test failure. Added Python export-dependency regression preventing future preload of excluded tools from runtime scripts, and retained native Windows packaged-EXE startup gate. Run 134: https://github.com/AkitaAttribute/StorageGame/actions/runs/51723891160 . Replacement build pending.

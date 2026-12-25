@@ -14,7 +14,7 @@ class TestExportDependencies(unittest.TestCase):
         self.assertTrue(scripts)
         for path in scripts:
             source = path.read_text(encoding="utf-8")
-            forbidden = re.findall(r'preload\\s*\\(\\s*["\\\']res://tools/', source)
+            forbidden = re.findall(r"preload\s*\(\s*[\x27\x5c\x22]res://tools/", source)
             self.assertFalse(forbidden, f"{path.relative_to(ROOT)} preloads excluded tools/ files")
 
     def test_wardrobe_verifier_is_loaded_only_in_visual_smoke(self):
