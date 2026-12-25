@@ -4,6 +4,10 @@ Last updated: 2026-12-25.
 
 This is the chronological technical handoff and development record. Follow [CHATGPT_README.md](CHATGPT_README.md) for mandatory standing instructions. Earlier sections describe historical states, not current priorities; verify the current branch and latest published release. Preserve the chronological record rather than rewriting past results.
 
+## 2026-12-25 — Native Windows startup hang reproduced
+
+Build 133 Linux compile, visible menu screenshot, gameplay smoke tests, Windows and Android exports passed. Native Windows exported EXE did not exit within 180 seconds under --headless --startup-menu-smoke. Preview publishing was blocked: https://github.com/AkitaAttribute/StorageGame/actions/runs/51722833477 . Added bootstrap/menu/model startup stage diagnostics and adjusted Windows smoke to capture stdout/stderr after 70 seconds. Next run will narrow down the stall; native Windows behavior remains unverified.
+
 ## 2026-12-25 — CI visible-menu test audio isolation
 
 Run 51722361625: startup menu visual check printed STARTUP_MENU_SMOKE_PASS and uploaded a screenshot, but the job failed solely because the runner had no ALSA audio device and emitted an ERROR line. Added Godot --audio-driver Dummy to the visual test so the existing strict error check catches game errors without spurious missing hardware errors. Native Windows test and publish were correctly skipped by failed gate. Replacement CI pending.

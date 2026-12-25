@@ -116,6 +116,7 @@ var save_clock := 0.0
 var mobile := OS.get_name() == "Android"
 
 func _ready() -> void:
+    print("STARTUP_STAGE main_ready")
     process_mode = Node.PROCESS_MODE_ALWAYS
     # The mounted patch, not the original APK's updater, owns update dialogs.
     var startup_updater: Node = preload("res://scripts/update_bridge.gd").attach(self)
@@ -128,6 +129,7 @@ func _ready() -> void:
         key.physical_keycode = pair[1]
         InputMap.action_add_event(action, key)
     show_menu()
+    print("STARTUP_STAGE menu_constructed")
     if "--storage-smoke" in OS.get_cmdline_user_args():
         call_deferred("_smoke")
     elif "--wardrobe-visual" in OS.get_cmdline_user_args():
@@ -249,6 +251,7 @@ func _asset_load_failed(message: String) -> void:
     push_error("Asset preparation failed: " + message)
 
 func _prepare_startup_assets() -> void:
+    print("STARTUP_STAGE assets_begin")
     var manifest := GeneratedAssets.read_manifest()
     if manifest.is_empty():
         _asset_load_failed("Missing generated asset manifest. Run tools/generate_assets.py.")
@@ -270,6 +273,7 @@ func _prepare_startup_assets() -> void:
     await get_tree().process_frame
     for index in range(paths.size()):
         var path := paths[index]
+        print("STARTUP_STAGE loading_model ", path)
         asset_status.text = "Preparing models (%d/%d): %s" % [index + 1, paths.size(), path.get_file()]
         var request_error := ResourceLoader.load_threaded_request(path, "PackedScene")
         if request_error != OK:
@@ -302,6 +306,7 @@ func _prepare_startup_assets() -> void:
     print("ASSET_PREPARATION_PASS ", generated_definitions.size(), " generated models")
 
 func _startup_menu_smoke() -> void:
+    print("STARTUP_STAGE menu_smoke_entered")
     await get_tree().process_frame
     if not is_instance_valid(menu) or not menu.is_visible_in_tree() or menu_start_buttons.size() != 2:
         push_error("STARTUP_MENU_FAIL: New Game / Continue menu was not created")

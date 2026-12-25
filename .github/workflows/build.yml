@@ -379,9 +379,12 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           $exe = (Resolve-Path "build/StorageGame.exe").Path
-          $p = Start-Process -FilePath $exe -ArgumentList @("--headless", "--", "--startup-menu-smoke") -NoNewWindow -PassThru -RedirectStandardOutput startup-out.log -RedirectStandardError startup-err.log
-          if (-not $p.WaitForExit(180000)) {
+          $p = Start-Process -FilePath $exe -ArgumentList @("--verbose", "--headless", "--", "--startup-menu-smoke") -NoNewWindow -PassThru -RedirectStandardOutput startup-out.log -RedirectStandardError startup-err.log
+          if (-not $p.WaitForExit(70000)) {
             Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+            Write-Output "Windows startup timeout: output follows"
+            Get-Content startup-out.log -Tail 90 -ErrorAction SilentlyContinue
+            Get-Content startup-err.log -Tail 90 -ErrorAction SilentlyContinue
             throw "Windows exported game hung before the start menu"
           }
           $out = (Get-Content startup-out.log -Raw -ErrorAction SilentlyContinue) + "`n" + (Get-Content startup-err.log -Raw -ErrorAction SilentlyContinue)
@@ -389,6 +392,14 @@ jobs:
           if ($p.ExitCode -ne 0 -or $out -notmatch "STARTUP_MENU_SMOKE_PASS" -or $out -match "SCRIPT ERROR:|Parse Error:|Compile Error:|ERROR:") {
             throw "Native Windows start menu regression failed (exit code $($p.ExitCode))"
           }
+      - name: Upload native Windows startup diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Windows-startup-logs-${{ github.sha }}
+          path: startup-*.log
+          if-no-files-found: warn
+          retention-days: 14
 
   publish-preview:
     needs: [build-windows, windows-startup]

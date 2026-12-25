@@ -9,7 +9,9 @@ var _installed_pack_path := ""
 var _current_build := 0
 
 func _init() -> void:
+    print("STARTUP_STAGE bootstrap_init")
     _load_installed_pack()
+    print("STARTUP_STAGE bootstrap_ready")
 
 func _ready() -> void:
     _current_build = _embedded_build()
