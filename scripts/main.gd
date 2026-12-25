@@ -2700,7 +2700,14 @@ func _wardrobe_visual() -> void:
     camera.fov = 37.0
     var focus := visual.global_position + Vector3(0,1.03,0)
     var combinations := [["original","trousers"],["hoodie","trousers"],["hoodie","original"],["original","original"],["vampire","vampire"]]
-    var layer_check = preload("res://tools/wardrobe_layer_check.gd").new()
+    # This verifier is only used in source-tree CI, never by exported builds.
+    # Do not preload a tools/ script: the Windows/Android exports exclude tools/.
+    var layer_script: GDScript = load("res://tools/wardrobe_layer_check.gd") as GDScript
+    if layer_script == null:
+        push_error("Missing wardrobe verification script")
+        get_tree().quit(1)
+        return
+    var layer_check: RefCounted = layer_script.new()
     # Prove contact locality independently of the animation/mesh test:
     # an artificial point on the first hem sector must push that area,
     # but not the opposite side of the garment.

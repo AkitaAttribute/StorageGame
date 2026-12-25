@@ -4,6 +4,10 @@ Last updated: 2026-12-25.
 
 This is the chronological technical handoff and development record. Follow [CHATGPT_README.md](CHATGPT_README.md) for mandatory standing instructions. Earlier sections describe historical states, not current priorities; verify the current branch and latest published release. Preserve the chronological record rather than rewriting past results.
 
+## 2026-12-25 — Fix Windows packaged main script parse error
+
+Native Windows verbose logs from run 134 identified the root cause: parse-time `preload("res://tools/wardrobe_layer_check.gd")` at scripts/main.gd:2703 even though export_presets.cfg excludes tools/*, causing the entire main script to fail before _ready and leaving only blue clear color. Switched the wardrobe-only visual verifier to a runtime load inside the non-exported `--wardrobe-visual` test function, with an explicit missing-file test failure. Added Python export-dependency regression preventing future preload of excluded tools from runtime scripts, and retained native Windows packaged-EXE startup gate. Run 134: https://github.com/AkitaAttribute/StorageGame/actions/runs/51723891160 . Replacement build pending.
+
 ## 2026-12-25 — Native Windows startup hang reproduced
 
 Build 133 Linux compile, visible menu screenshot, gameplay smoke tests, Windows and Android exports passed. Native Windows exported EXE did not exit within 180 seconds under --headless --startup-menu-smoke. Preview publishing was blocked: https://github.com/AkitaAttribute/StorageGame/actions/runs/51722833477 . Added bootstrap/menu/model startup stage diagnostics and adjusted Windows smoke to capture stdout/stderr after 70 seconds. Next run will narrow down the stall; native Windows behavior remains unverified.
