@@ -4,6 +4,10 @@ Last updated: 2026-12-24.
 
 This is the chronological technical handoff and development record. Follow [CHATGPT_README.md](CHATGPT_README.md) for mandatory standing instructions. Earlier sections describe historical states, not current priorities; verify the current branch and latest published release. Preserve the chronological record rather than rewriting past results.
 
+## 2026-12-25 — Roll-up row smoke initialization correction
+
+Run 51721259901 failed because the initialization smoke test still expected five doors after adding four. Updated expected total to nine; retained row-specific checks. Compilation passed on the failed run. Replacement CI pending.
+
 ## 2026-12-24 — Separate row of new rolling-door storage units
 
 Added four instances of the existing procedural corrugated roll-up storage unit along x=10, z=-12..-2.55, with their entrances facing +X, separate from the legacy units at x=-13. Each has an independent door, collision, movement safety and persistent save ID. Retained the standalone rollup_00 prototype; smoke test now resolves it by ID and checks the new row count, spacing and interaction registry. Previous main build 129 passed: https://github.com/AkitaAttribute/StorageGame/actions/runs/51536228604 . New build pending verification at push.

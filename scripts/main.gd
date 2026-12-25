@@ -1549,7 +1549,7 @@ func _smoke() -> void:
     var initial := Saves.new_slot()
     start_game(initial)
     await get_tree().process_frame
-    if not is_instance_valid(player) or animator == null or walk == &"" or idle == &"" or doors.size() != 5 or not avatar_ready:
+    if not is_instance_valid(player) or animator == null or walk == &"" or idle == &"" or doors.size() != 9 or not avatar_ready:
         push_error("Player, animations, or units failed to initialize")
         get_tree().quit(1)
         return
