@@ -39,6 +39,9 @@ var choose_outfit: Callable
 var ring_pending := ""
 var finish: Callable
 var back_button: Button
+var body_debug: CheckButton
+var garment_debug: CheckButton
+var debug_overlay: RefCounted
 
 func setup(p: Parts, collision: RefCounted, clothes: RefCounted, on_outfit: Callable, on_finish: Callable) -> void:
     parts=p
@@ -119,6 +122,7 @@ func setup(p: Parts, collision: RefCounted, clothes: RefCounted, on_outfit: Call
     walk.text="Walk animation"
     walk.toggled.connect(func(value: bool): walking=value)
     column.add_child(walk)
+    _setup_debug_controls(column)
     var scroll := ScrollContainer.new()
     scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
     scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
@@ -213,6 +217,32 @@ func setup(p: Parts, collision: RefCounted, clothes: RefCounted, on_outfit: Call
     _region_changed(region_picker.selected)
     update_camera()
 
+func _setup_debug_controls(parent: VBoxContainer) -> void:
+    var overlay_script: GDScript = load("res://scripts/character_mesh_debug.gd") as GDScript
+    if overlay_script == null:
+        push_error("Missing character mesh debug overlay")
+        return
+    debug_overlay = overlay_script.new()
+    debug_overlay.setup(parts,wardrobe)
+    _label(parent,"Mesh alignment diagnostics (preview only)")
+    body_debug = CheckButton.new()
+    body_debug.text="Body reference through clothes (cyan)"
+    body_debug.toggled.connect(func(enabled: bool): debug_overlay.set_body_enabled(enabled))
+    parent.add_child(body_debug)
+    garment_debug = CheckButton.new()
+    garment_debug.text="Highlight clothing meshes (unique colors)"
+    garment_debug.toggled.connect(func(enabled: bool): debug_overlay.set_clothing_enabled(enabled))
+    parent.add_child(garment_debug)
+
+func refresh_debug_overlay() -> void:
+    if debug_overlay != null:
+        debug_overlay.refresh()
+
+func cleanup_debug_overlay() -> void:
+    if debug_overlay != null:
+        debug_overlay.clear()
+        debug_overlay = null
+
 func _label(parent: Control, caption: String) -> void:
     var label := Label.new()
     label.text=caption
@@ -271,6 +301,7 @@ func _outfit_changed(index: int) -> void:
             parts.config(id)["hidden"]=index==1
         parts.apply_all()
     _refresh_pieces()
+    refresh_debug_overlay()
 
 func _refresh_pieces() -> void:
     var previous := selected_id

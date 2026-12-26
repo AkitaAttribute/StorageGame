@@ -1102,6 +1102,7 @@ func close_creator() -> void:
     if not preview_active:
         return
     creator._flush_ring()
+    creator.cleanup_debug_overlay()
     visual.reparent(player,false)
     visual.transform=preview_transform
     preview_active=false
@@ -1117,6 +1118,8 @@ func choose_character_outfit(slot: String,id: String) -> void:
     if wardrobe.choose(slot,id):
         secondary_collision.set_outfit(str(wardrobe.selected["top"]),str(wardrobe.selected["bottom"]))
     character_parts.apply_all()
+    if is_instance_valid(creator):
+        creator.refresh_debug_overlay()
 
 func tick_creator(delta: float) -> void:
     var moving: bool=creator.walking
