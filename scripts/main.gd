@@ -187,15 +187,12 @@ func show_menu() -> void:
             check_button.pressed.connect(func(): updater.call("check_now"))
             column.add_child(check_button)
 
-    # Keep start buttons visible while updates and models initialize.
+    # Full-screen, input-blocking loading presentation. It is visible before
+    # the first frame, while update negotiation is still outstanding.
     asset_loading_overlay = Control.new()
-    asset_loading_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    asset_loading_overlay.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+    asset_loading_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+    asset_loading_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     menu.add_child(asset_loading_overlay)
-    asset_loading_overlay.offset_left = 24.0
-    asset_loading_overlay.offset_right = -24.0
-    asset_loading_overlay.offset_top = -165.0
-    asset_loading_overlay.offset_bottom = -12.0
     var cover := ColorRect.new()
     cover.color = Color(0.055, 0.075, 0.095)
     cover.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -317,14 +314,11 @@ func _startup_menu_smoke() -> void:
         push_error("STARTUP_MENU_FAIL: New Game is not displayed")
         get_tree().quit(1)
         return
-    if asset_loading_overlay.get_global_rect().intersects(new_button.get_global_rect()):
-        push_error("STARTUP_MENU_FAIL: loader obscures the New Game button")
+    # The original full-screen loader intentionally covers the menu until assets are ready.
+    if not asset_loading_overlay.visible or asset_loading_overlay.mouse_filter != Control.MOUSE_FILTER_STOP:
+        push_error("STARTUP_MENU_FAIL: original startup loading cover was not retained")
         get_tree().quit(1)
         return
-    # Exercise startup completion even when update negotiation stalls.
-    var patch_updater: Node = get_node_or_null("PatchableUpdater")
-    if patch_updater != null and not asset_prepare_started:
-        patch_updater.call("_finish_startup_after_timeout")
     if not await _wait_for_startup_assets() or new_button.disabled or asset_loading_overlay.visible:
         push_error("STARTUP_MENU_FAIL: startup did not enable New Game and dismiss loading")
         get_tree().quit(1)

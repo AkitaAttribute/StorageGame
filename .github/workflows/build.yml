@@ -104,7 +104,7 @@ jobs:
           grep -F GENERATED_ASSET_SMOKE_PASS /tmp/generated-asset-smoke.log
           if grep -E "SCRIPT ERROR:|Parse Error:|Compile Error:|ERROR:" /tmp/generated-asset-smoke.log; then exit 1; fi
 
-      - name: Visible startup menu regression test
+      - name: Startup menu completion regression test
         shell: bash
         run: |
           set -euo pipefail

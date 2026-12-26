@@ -12,7 +12,6 @@ const PENDING_METADATA := "user://updates/installed.json.part"
 const SUCCESS_DELAY := 3.0
 const MAX_DOWNLOAD_RETRIES := 3
 const MAX_MANIFEST_RETRIES := 3
-const STARTUP_UPDATE_TIMEOUT := 12.0
 const PCK_MAGIC := 0x43504447
 
 var _manifest_http: HTTPRequest
@@ -76,17 +75,6 @@ func _ready() -> void:
     add_child(_notice_dialog)
 
     call_deferred("_check_for_update")
-    get_tree().create_timer(STARTUP_UPDATE_TIMEOUT).timeout.connect(_finish_startup_after_timeout)
-
-func _finish_startup_after_timeout() -> void:
-    if _startup_result_sent:
-        return
-    if _manifest_http != null and _manifest_check_active:
-        _manifest_http.cancel_request()
-        _manifest_check_active = false
-        _manifest_retries = MAX_MANIFEST_RETRIES
-    print("STARTUP_UPDATE_TIMEOUT_FALLBACK")
-    _report_startup_check(false)
 
 func _read_installed_metadata() -> Dictionary:
     if not FileAccess.file_exists(INSTALLED_METADATA):
@@ -107,7 +95,7 @@ func check_now() -> void:
     _check_for_update()
 
 func _check_for_update() -> void:
-    if _manifest_http == null or (_startup_result_sent and not _manual_check):
+    if _manifest_http == null:
         return
     _manifest_check_active = true
     var err := _manifest_http.request(MANIFEST_URL + "?check=" + str(Time.get_ticks_msec()) + "-" + str(Time.get_unix_time_from_system()), ["Cache-Control: no-cache", "Pragma: no-cache"])
@@ -117,8 +105,6 @@ func _check_for_update() -> void:
         _show_notice("Update check could not start: " + error_string(err))
 
 func _on_manifest_received(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
-    if _startup_result_sent and not _manual_check:
-        return
     if result != HTTPRequest.RESULT_SUCCESS or response_code != 200:
         if _manifest_retries < MAX_MANIFEST_RETRIES and (response_code == 404 or response_code >= 500 or response_code == 429 or result != HTTPRequest.RESULT_SUCCESS):
             _manifest_retries += 1
