@@ -26,6 +26,8 @@ class PhysicsBackendTests(unittest.TestCase):
         self.assertIn('skel.set_bone_pose_position(bone', CLOTH)
         self.assertIn('func solve_hem(', CLOTH)
         self.assertIn('for iteration in range(4):', CLOTH)
+        self.assertIn("owner_ref = weakref(owner)", CLOTH)
+        self.assertNotIn("collision = owner", CLOTH)
         self.assertNotIn('requestBake', CLOTH)
 
 if __name__ == "__main__":

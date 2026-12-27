@@ -5,14 +5,14 @@ extends RefCounted
 ## Humanoit's Companion optimizer is NOT embedded in the Godot export.
 const SKIRT_LIMIT := 0.065
 const HEM_LIMIT := 0.075
-var collision: RefCounted
+var owner_ref: WeakRef
 var skirt_offset: Dictionary = {}
 var skirt_previous: Dictionary = {}
 var skirt_links: Array[Vector2i] = []
 var hem_velocity := PackedFloat32Array()
 
 func setup(owner: RefCounted) -> void:
-    collision = owner
+    owner_ref = weakref(owner)
     var bones: Array = owner.groups["SKIRT"]
     for bone in bones:
         skirt_offset[bone] = 0.0
@@ -45,6 +45,9 @@ func reset() -> void:
     hem_velocity.fill(0.0)
 
 func solve_skirt(delta: float, gait: RefCounted, holding: bool, held_side: String) -> void:
+    var collision: RefCounted = owner_ref.get_ref()
+    if collision == null:
+        return
     if not collision.skirt_enabled or collision.groups["SKIRT"].is_empty():
         collision.last_contact_overlap = 0.0
         collision.last_contact_compression = 0.0

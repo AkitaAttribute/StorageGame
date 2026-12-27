@@ -4,6 +4,10 @@ Last updated: 2026-12-25.
 
 This is the chronological technical handoff and development record. Follow [CHATGPT_README.md](CHATGPT_README.md) for mandatory standing instructions. Earlier sections describe historical states, not current priorities; verify the current branch and latest published release. Preserve the chronological record rather than rewriting past results.
 
+## 2026-12-27 — Build 140 shutdown-cycle fix (pre-CI)
+
+Build 140 https://github.com/AkitaAttribute/StorageGame/actions/runs/52071154249 passed full gameplay smoke (STORAGE_SMOKE_PASS, arm clearance, motion stability) but exited with 7 leaked Godot objects, 3 resources, allocator pages due to a RefCounted cycle between SecondaryCollision and HumanoitCloth. Replace the strong owner reference with WeakRef and add a static ownership regression. No gameplay numerical thresholds changed. Next build pending.
+
 ## 2026-12-27 — Build 139 arm clearance regression correction (pre-CI)
 
 Build 139 (https://github.com/AkitaAttribute/StorageGame/actions/runs/52070830060) passed import/Python/startup checks but failed game smoke on original/original idle arm clearance because the alternate cloth path removed the original shoulder/hand collision correction. Restore that arm correction for both backends; the experimental constraint solver still determines final garment-driver displacement. Replacement build pending. No thresholds weakened.
