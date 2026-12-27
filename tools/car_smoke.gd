@@ -1,0 +1,22 @@
+extends SceneTree
+const Car = preload("res://scripts/prototype_car.gd")
+func _initialize():
+    call_deferred("run")
+func run():
+    var car := Car.new()
+    root.add_child(car)
+    assert(car.wheels.size() == 4)
+    assert(car.wheels[0].use_as_traction)
+    assert(car.wheels[1].use_as_steering)
+    car.set_panels(true,true)
+    assert(car.hood.rotation.x < -1.0 and car.trunk.rotation.x > 1.0)
+    car.set_panels(false,false)
+    assert(is_zero_approx(car.hood.rotation.x))
+    car.set_drive(1,1,0)
+    assert(car.engine_force > 0 and car.steering > 0)
+    car.set_drive(0,0,1)
+    assert(car.brake > 0)
+    car.set_colors(Color.RED,Color.BLACK,Color.WHITE)
+    assert(car.paint.albedo_color == Color.RED)
+    print("CAR_SMOKE_PASS")
+    quit()
