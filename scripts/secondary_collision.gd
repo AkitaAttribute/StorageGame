@@ -1521,10 +1521,13 @@ func tick(delta: float, gait: RefCounted = null, holding: bool = false, held_sid
         if kind == "HAIR" and gait != null:
             # Both skirt combinations use the exact authored mesh and
             # its original leg and hand collision solver.
+            # The original hand/shoulder collision response is independent of
+            # cloth deformation and must remain active in both backends.
+            solve_hand_skirt(delta, gait, holding, held_side)
             if physics_backend == BACKEND_HUMANOIT and constraint_cloth != null:
+                # Replace the legacy garment displacement with the constraint
+                # solution after the arm clearance has been resolved.
                 constraint_cloth.solve_skirt(delta,gait,holding,held_side)
-            else:
-                solve_hand_skirt(delta, gait, holding, held_side)
             solve_hoodie_hem(delta,str(gait.arm_state))
             solve_trouser_arms(delta, gait, holding, held_side)
             solve_hoodie_arms(delta, gait, holding, held_side)
