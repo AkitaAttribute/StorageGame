@@ -18,3 +18,15 @@ jobs:
           timeout 60s godot --headless --path . --script res://tools/car_smoke.gd 2>&1 | tee /tmp/car.log
           grep -F CAR_SMOKE_PASS /tmp/car.log
           ! grep -E 'SCRIPT ERROR|Parse Error|ERROR:' /tmp/car.log
+      - run: |
+          mkdir -p assets car-renders
+          curl -fL https://raw.githubusercontent.com/madjin/vrm-samples/e16eb187100149a315ad92c3c9968f1d5baa6c7d/vroid/beta/Sendagaya_Shino.vrm -o assets/shino.glb
+          timeout 90s xvfb-run -a godot --path . --rendering-method gl_compatibility --resolution 960x640 --script res://tools/car_render.gd
+          test -s car-renders/empty.png
+          test -s car-renders/panels.png
+          test -s car-renders/player.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: car-renders
+          path: car-renders/*.png
+          if-no-files-found: error
