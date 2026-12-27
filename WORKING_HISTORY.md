@@ -4,6 +4,10 @@ Last updated: 2026-12-25.
 
 This is the chronological technical handoff and development record. Follow [CHATGPT_README.md](CHATGPT_README.md) for mandatory standing instructions. Earlier sections describe historical states, not current priorities; verify the current branch and latest published release. Preserve the chronological record rather than rewriting past results.
 
+## 2026-12-27 — Experimental Humanoit-style constraint cloth default (pre-CI)
+
+Added a self-contained GDScript garment-driver constraint backend based on Humanoit's public MIT-licensed cloth-sheet design principles (damped Verlet-style motion and structural edge projections); this is **not** Humanoit's NeDO/CUDA native solver or a complete per-vertex cloth port. The runtime uses existing Shino SEC_SKIRT and HOOD_HEM bone drivers and existing skinned body/hem contacts, with no new binary dependency. Added backend selector in character customization, default 'humanoit', preserved the previous bone solver under 'legacy', saved/restored the choice, and added source and runtime regression checks. Manual hem override remains available. Existing hair, sleeves, arms and unrelated gameplay remain on their prior paths. Generated dress meshes without SEC_SKIRT/HOOD_HEM weights will not benefit from those constraints; extending per-vertex simulation remains future work. New build unverified at push time; verify CI, Windows/Android exports, and visual appearance before treating this experiment as fixed.
+
 ## 2026-12-25 — Correct exported-preload static regression matcher
 
 Adjusted test regex quoting so it matches excluded tools preloads rather than literal escape sequences. Previous push run 135 superseded; same Windows export fix remains the target of next CI.

@@ -82,6 +82,25 @@ var manual_hem_enabled := false
 var manual_hem_offsets := PackedFloat32Array()
 const HOOD_HEM_LIMIT := .075
 const HOOD_HEM_MARGIN := .006
+const HumanoitCloth = preload("res://scripts/humanoit_cloth.gd")
+const BACKEND_HUMANOIT := "humanoit"
+const BACKEND_LEGACY := "legacy"
+var physics_backend := BACKEND_HUMANOIT
+var constraint_cloth: RefCounted
+
+func set_physics_backend(selected: String) -> void:
+    var next := selected if selected in [BACKEND_HUMANOIT,BACKEND_LEGACY] else BACKEND_HUMANOIT
+    if physics_backend == next:
+        return
+    physics_backend = next
+    if constraint_cloth != null:
+        constraint_cloth.reset()
+    hoodie_hem_offsets.fill(0.0)
+    hoodie_hem_cached_goals.fill(0.0)
+    hoodie_hem_clock = HOOD_HEM_PERIOD
+    fitted_contact_clock = FITTED_CONTACT_PERIOD
+    last_contact_compression = 0.0
+    last_contact_overlap = 0.0
 
 func set_outfit(top: String, bottom: String) -> void:
     var was_fitted := hoodie_enabled and skirt_enabled
@@ -134,6 +153,8 @@ func setup(retargeter: RefCounted, root: Node3D, avatar: Node3D) -> void:
     cache_layered_contact(avatar)
     cache_fitted_sleeves(avatar)
     cache_fitted_skirt(avatar)
+    constraint_cloth = HumanoitCloth.new()
+    constraint_cloth.setup(self)
     print("SECONDARY_COLLISION hair=", groups["HAIR"].size(), " skirt=", groups["SKIRT"].size(), " skirt_width=", skirt_half_width, " surface_samples=", skirt_samples.size())
 
 # Cache a spatially decimated set of actual skin-weighted fabric
@@ -875,6 +896,9 @@ func solve_hoodie_hem(delta: float, state: String) -> void:
     if not active:
         hoodie_hem_cached_goals.fill(0.0)
         hoodie_hem_clock = HOOD_HEM_PERIOD
+    var projected := PackedFloat32Array()
+    if physics_backend == BACKEND_HUMANOIT and constraint_cloth != null and active and not manual_hem_enabled:
+        projected = constraint_cloth.solve_hem(hoodie_hem_cached_goals,hoodie_hem_offsets,delta)
     var changed := false
     var inverse_hips_basis := rest_hips.basis.inverse()
     hoodie_hem_peak_offset = 0.0
@@ -887,6 +911,8 @@ func solve_hoodie_hem(delta: float, state: String) -> void:
         # contact the fitted reference silhouette is the resting shape.
         var goal := hoodie_hem_cached_goals[i]
         var offset := maxf(goal,move_toward(hoodie_hem_offsets[i],goal,delta*.85))
+        if not projected.is_empty():
+            offset = projected[i]
         if manual_hem_enabled:
             goal = maxf(manual_hem_offsets[i],.025-Vector2(p.x,p.z).length())
             offset = move_toward(hoodie_hem_offsets[i],goal,delta*.60)
@@ -1495,7 +1521,10 @@ func tick(delta: float, gait: RefCounted = null, holding: bool = false, held_sid
         if kind == "HAIR" and gait != null:
             # Both skirt combinations use the exact authored mesh and
             # its original leg and hand collision solver.
-            solve_hand_skirt(delta, gait, holding, held_side)
+            if physics_backend == BACKEND_HUMANOIT and constraint_cloth != null:
+                constraint_cloth.solve_skirt(delta,gait,holding,held_side)
+            else:
+                solve_hand_skirt(delta, gait, holding, held_side)
             solve_hoodie_hem(delta,str(gait.arm_state))
             solve_trouser_arms(delta, gait, holding, held_side)
             solve_hoodie_arms(delta, gait, holding, held_side)

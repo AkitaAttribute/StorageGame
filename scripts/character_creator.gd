@@ -41,6 +41,7 @@ var finish: Callable
 var back_button: Button
 var body_debug: CheckButton
 var garment_debug: CheckButton
+var physics_picker: OptionButton
 var debug_overlay: RefCounted
 
 func setup(p: Parts, collision: RefCounted, clothes: RefCounted, on_outfit: Callable, on_finish: Callable) -> void:
@@ -123,6 +124,7 @@ func setup(p: Parts, collision: RefCounted, clothes: RefCounted, on_outfit: Call
     walk.toggled.connect(func(value: bool): walking=value)
     column.add_child(walk)
     _setup_debug_controls(column)
+    _setup_physics_controls(column)
     var scroll := ScrollContainer.new()
     scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
     scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
@@ -233,6 +235,17 @@ func _setup_debug_controls(parent: VBoxContainer) -> void:
     garment_debug.text="Highlight clothing meshes (unique colors)"
     garment_debug.toggled.connect(func(enabled: bool): debug_overlay.set_clothing_enabled(enabled))
     parent.add_child(garment_debug)
+
+func _setup_physics_controls(parent: VBoxContainer) -> void:
+    _label(parent,"Clothing physics")
+    physics_picker = OptionButton.new()
+    physics_picker.add_item("Humanoit-style constraints (experimental)")
+    physics_picker.set_item_metadata(0,"humanoit")
+    physics_picker.add_item("Legacy bone collision")
+    physics_picker.set_item_metadata(1,"legacy")
+    physics_picker.select(0 if solver.physics_backend == "humanoit" else 1)
+    physics_picker.item_selected.connect(func(index: int): solver.set_physics_backend(str(physics_picker.get_item_metadata(index))))
+    parent.add_child(physics_picker)
 
 func refresh_debug_overlay() -> void:
     if debug_overlay != null:
@@ -473,6 +486,7 @@ func export_json() -> String:
     data["outfit"]=wardrobe.selected.duplicate()
     data["parts"]=parts.profile()
     data["preview_walk"]=walking
+    data["physics_backend"]=solver.physics_backend
     data["last_hem_solver_usec"]=solver.hoodie_hem_last_usec
     return JSON.stringify(data,"  ")
 

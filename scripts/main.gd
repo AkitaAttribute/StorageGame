@@ -508,6 +508,7 @@ func start_game(data: Dictionary) -> void:
         natural_gait.setup(retargeter, player, visual, avatar_model, avatar_base_y)
         secondary_collision = SecondaryCollision.new()
         secondary_collision.setup(retargeter, visual, avatar_model)
+        secondary_collision.set_physics_backend(str(state.get("physics_backend","humanoit")))
         secondary_collision.set_outfit(str(wardrobe.selected["top"]), str(wardrobe.selected["bottom"]))
         var calibration: Variant = state.get("hem_calibration",{})
         if calibration is Dictionary:
@@ -1559,6 +1560,7 @@ func save_game() -> bool:
         state["character_parts"] = character_parts.profile()
     if secondary_collision != null:
         state["hem_calibration"] = secondary_collision.manual_hem_profile()
+        state["physics_backend"] = secondary_collision.physics_backend
     state["generated_versions"] = GeneratedAssets.versions(generated_definitions)
     if is_instance_valid(household) and household.placement_complete and household.items.size() == household.definition_count():
         state["props"] = household.snapshot()
@@ -1611,6 +1613,18 @@ func _smoke() -> void:
         push_error("Directional animation or hair rig failed to initialize")
         get_tree().quit(1)
         return
+    # Both physics implementations must remain selectable without changing the avatar.
+    if secondary_collision.physics_backend != "humanoit" or secondary_collision.constraint_cloth == null:
+        push_error("Constraint cloth is not the default backend")
+        get_tree().quit(1)
+        return
+    secondary_collision.set_physics_backend("legacy")
+    if secondary_collision.physics_backend != "legacy":
+        push_error("Legacy cloth fallback is unavailable")
+        get_tree().quit(1)
+        return
+    secondary_collision.set_physics_backend("humanoit")
+    print("CLOTH_BACKEND_SELECTION_PASS")
     # Verify the calibration uses the real hem driver and round-trips JSON,
     # without affecting the existing automatic garment regression cases.
     secondary_collision.set_outfit("hoodie","original")
